@@ -15,7 +15,10 @@
   the layout is a `ConnectionGrid`.
 - Layout files moved out of the package into the local `workdir/layouts/`.
 - `pipeline.ArchivePipeline` runs the stages for one archive; the archive
-  notebook and `validate_mosaics` use it.
+  notebook and the benchmark use it.
+- `validate_mosaics` became `benchmark`: it scores every archive against
+  its layout file (neighbour pairs joined, wrong seams, sheets placed)
+  and writes every frame and seam to JSON for comparing runs.
 
 ### Added
 
@@ -24,8 +27,11 @@
   (`ConnectionGrid.attach`).
 - Example notebooks on small samples: ink extraction, line detection,
   fragment matching.
+- A guide to downloading scans by hand from the archive portal.
 - `pre-commit` with ruff (lint and format) and hygiene checks.
 - A test rejecting single-letter names.
+- Corner error: detected frames against the reference frames of the
+  layout files.
 
 ### Removed
 

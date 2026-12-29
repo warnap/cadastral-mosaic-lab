@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
+import numpy as np
 import yaml
 
 from cadastral_mosaic import workdir
@@ -91,6 +92,36 @@ class Layout:
             if layout.directory == directory:
                 return layout
         return None
+
+    def reference_frames(self) -> dict[int, np.ndarray]:
+        """Return the frames given in the file (scan px), by scan."""
+        return {
+            entry["scan"]: np.asarray(entry["frame"], dtype=float)
+            for entry in self.sheets + self.flaps
+            if "frame" in entry
+        }
+
+    def neighbour_pairs(self) -> set[frozenset[int]]:
+        """Return the pairs of full sheets whose sections meet.
+
+        Two sheets meet when their cells are one section apart across
+        (within a quarter) and overlap along (less than three quarters
+        apart), counting each sheet's shift off its section.
+        """
+        cells = self.cells()
+        scans = sorted(entry["scan"] for entry in self.sheets)
+        pairs = set()
+        for index, first in enumerate(scans):
+            for second in scans[index + 1 :]:
+                (first_column, first_row) = cells[first]
+                (second_column, second_row) = cells[second]
+                across = abs(first_column - second_column)
+                down = abs(first_row - second_row)
+                side_by_side = abs(across - 1) <= 0.25 and down < 0.75
+                stacked = abs(down - 1) <= 0.25 and across < 0.75
+                if side_by_side or stacked:
+                    pairs.add(frozenset((first, second)))
+        return pairs
 
     def cells(self) -> dict[int, tuple[float, float]]:
         """Return each scan's grid cell (in sections)."""

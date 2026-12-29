@@ -40,7 +40,7 @@ flowchart LR
 | `layouts` | `Layout` | Layout files: section of each scan, flaps; cells for checking. |
 | `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive. |
 | `workdir` | paths, `unpack` | Local data folder (not in Git). |
-| `validate_mosaics` | CLI | Runs every archive with a layout file; one JSON line each. |
+| `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout: frames, corner error, placement, neighbour pairs, wrong seams. |
 
 ## Declaring the grid by hand
 

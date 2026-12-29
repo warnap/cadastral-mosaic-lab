@@ -62,11 +62,16 @@ the survey section of each scan in `workdir/layouts/`; see
 [workdir/README.md](workdir/README.md). Archives are unpacked into
 `workdir/scans/`, results go to `workdir/outputs/`.
 
-To check every archive that has a layout file:
+To benchmark the pipeline on every archive that has a layout file
+(frame statuses, corner error against the reference frames, sheets
+placed, neighbour pairs joined, wrong seams, residuals):
 
 ```bash
-uv run python -m cadastral_mosaic.validate_mosaics [layout names]
+uv run python -m cadastral_mosaic.benchmark [layout names]
 ```
+
+Results, with every frame and seam, go to `workdir/outputs/benchmark/`
+so that runs with different parameters can be compared.
 
 The sample images in `examples/data` are small crops of scans from the
 State Archive in Przemyśl; see
