@@ -1,0 +1,39 @@
+# Changelog
+
+## [Unreleased]
+
+### Changed
+
+- The package is split into one module per stage (`scan`,
+  `ink_extraction`, `line_detection`, `frame_detection`, `fragment`,
+  `matching`, `grid`, `content`, `export`, `plotting`), each a class built
+  from one configuration; results are dataclasses instead of dicts.
+  Output on a full archive is identical to the previous code.
+- All parameters moved from module constants to `config.yaml`; another
+  YAML file can override any of them.
+- Map fragments are `MapFragment` objects with their four `FragmentEdge`s;
+  the layout is a `ConnectionGrid`.
+- Layout files moved out of the package into the local `workdir/layouts/`.
+- `pipeline.ArchivePipeline` runs the stages for one archive; the archive
+  notebook and `validate_mosaics` use it.
+
+### Added
+
+- Connections between full sheets can be declared by hand
+  (`ConnectionGrid.connect`); strips and flaps can be attached
+  (`ConnectionGrid.attach`).
+- Example notebooks on small samples: ink extraction, line detection,
+  fragment matching.
+- `pre-commit` with ruff (lint and format) and hygiene checks.
+- A test rejecting single-letter names.
+
+### Removed
+
+- The legacy experiments, the dependencies only they used (affine,
+  pandas, pyproj, rasterio, shapely) and the duplicate `requirements/`
+  files.
+
+## [0.1.0]
+
+Initial research code for detecting cadastral sheet frames and assembling
+scans into village mosaics.

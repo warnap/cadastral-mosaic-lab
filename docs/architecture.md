@@ -1,0 +1,66 @@
+# Architecture
+
+The package `cadastral_mosaic` is a pipeline of stages. Each stage is a
+class built from one `Config` (see `config.yaml`), so a run is fully
+described by its parameters, and each returns plain data the next stage
+takes.
+
+```mermaid
+flowchart LR
+    scan[scan image] --> prep[ScanPreparer<br/>working copy, paper]
+    prep --> lines[LineDetector<br/>segments, lines]
+    scan --> ink[InkExtractor<br/>ink layer]
+    lines --> frame[FrameDetector<br/>FrameResult]
+    ink --> frame
+    frame --> frag[MapFragment<br/>straightened, edges]
+    frag --> match[EdgeMatcher<br/>Seam]
+    match --> grid[ConnectionGrid<br/>cells, positions]
+    grid --> content[MapContent<br/>map mask, boundary]
+    content --> export[MapExporter<br/>PNG]
+```
+
+## Modules
+
+| Module | Main types | Role |
+| --- | --- | --- |
+| `config` | `Config` and one frozen dataclass per section | Reads `config.yaml`, overrides from another file, rejects unknown keys. |
+| `geometry` | `Line`, side and corner names | Lines (meet, project, fit), outward normals, polygon masks. |
+| `warping` | functions | Coons-patch straightening of bowed frames, sampling, bending near edges. |
+| `colour` | `ColourClassifier` | White balance; map colour, washes, white paper, red lines. |
+| `scan` | `ScanPreparer` → `WorkCopy` | Working copy, scanner background, paper colour and area, dark pixels. |
+| `ink_extraction` | `InkExtractor` → `InkSteps` | The ink layer (black top-hat without hue); checks if a line is inked. |
+| `line_detection` | `LineDetector`, `LineCandidate` | Hough segments, grouping per side, choice, refinement on the scan. |
+| `frame_detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | The frame: found, refined, moved out, bowed, verified; parallel runs. |
+| `fragment` | `MapFragment`, `FragmentEdge` | A straightened sheet or strip; turned, scaled, trimmed at inner edges; edge profiles and crossings. |
+| `matching` | `EdgeMatcher` → `Seam` | Windowed profile correlation, crossing matches, beyond-chance score. |
+| `grid` | `ConnectionGrid` | Declared connections, beam search on the section grid, strips, attached flaps, seam mending, reports. |
+| `content` | `MapContent` → `VillageArea` | The map's content on the mosaic; the village boundary closed. |
+| `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
+| `plotting` | `FramePlots`, `MosaicPlots` | All figures; no other module imports matplotlib. |
+| `layouts` | `Layout` | Layout files: section of each scan, flaps; cells for checking. |
+| `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive. |
+| `workdir` | paths, `unpack` | Local data folder (not in Git). |
+| `validate_mosaics` | CLI | Runs every archive with a layout file; one JSON line each. |
+
+## Declaring the grid by hand
+
+`ConnectionGrid` searches the layout, but known connections can be
+declared first; they are kept and only scored:
+
+```python
+grid = ConnectionGrid(fragments, config)
+grid.connect(6, 8, "right")  # full sheets: 8 right of 6
+grid.connect(8, 12, "below", offset=1)  # half a section along the seam
+grid.attach(7, sheet=8, side="above")  # a flap, if the ink cannot place it
+grid.assemble().mend_seams()
+```
+
+## Conventions
+
+- Points are (x, y) in pixels; images are indexed [row, column].
+- Lengths in the configuration are shares of an image's shorter side
+  (or of the straightened sheet width), so they hold at any resolution.
+- Names are words: a test fails on any single-letter name.
+- Checks: `ruff` (lint and format) and file hygiene run on every commit
+  (`pre-commit`); `uv run mypy src` (strict) and `uv run pytest` before
+  pushing.
