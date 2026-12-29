@@ -1,0 +1,190 @@
+# Parameters of the cadastral mosaic pipeline.
+#
+# Unless a comment says otherwise, a "share" is a share of the image's
+# shorter side: the working copy's for frame detection, the scan's for
+# full-resolution steps. A file passed to Config.load overrides any subset
+# of these values.
+
+runtime:
+  workers: 4  # scans analysed at once (each needs about 1.1 GB)
+
+scan:
+  work_size: 2000  # px of the working copy's shorter side
+  black: 70  # scanner background: all channels below this (0-255)
+  background_opening: 3  # ... and wider than about twice this (px)
+  white_page_paper: 0.2  # a white page: less than this neither white nor black
+  histogram_levels: 32  # colour histogram steps per channel (paper colour)
+  nearly_black: 80  # ... pixels with no channel above this are left out
+  white_fill: 225  # ... and neutral white ones: all channels above this
+  white_spread: 12  # ... spread by less than this
+  near_paper: 18  # "close to the paper colour" (0-255 per channel)
+  paper_shrink: 4  # paper area: found on a copy this many times smaller
+  paper_close_gaps: 6  # ... with gaps closed over this many px there
+  background_scale: 8  # paper colour estimated on a copy this much smaller
+  background_filter: 9  # ... with a max filter this wide (wider than ink)
+  sharpen_radius: 2  # unsharp mask of the flattened working copy
+  sharpen_amount: 1.0
+  dark: 0.25  # towards black: this much darker than the paper under it
+  edge: 0.01  # share next to the sheet's edge ignored (shadow, tears)
+
+colour:
+  paper_white: 0.96  # paper after the white balance (0-1)
+  spread: 0.06  # map colour: channels spread more than this
+  white_level: 0.85  # white paper: brighter than this ...
+  neutral_spread: 0.08  # ... with channels spread less than this
+
+ink:
+  max_hue_change: 0.15  # ink has channels spread less than this
+  stroke: 0.003  # strokes narrower than this share of the longer side
+  contrast: 0.25  # darker than their surroundings by this: full ink
+  present: 0.35  # ink layer value counted as ink (faint lines)
+  step: 2  # px between points checked along a line
+
+lines:
+  hough_threshold: 10  # votes of a Hough line segment
+  hough_angle_step: 0.25  # degrees between Hough directions
+  segment: 0.05  # shortest line segment
+  segment_gap: 0.006  # gap bridged within a segment
+  line_width: 0.005  # segments this close (across) belong to one line
+  refine_bands: [0.0025, 0.0015, 0.001]  # bands around a line, narrowing
+  max_tilt: 15  # degrees a side may be off level or plumb
+  same_direction: 2  # degrees: segments of one line
+  min_cover: 0.5  # share of a side a frame line runs along
+  weak_cover: 0.2  # ... at the least, when no line runs along min_cover
+  full_reach: 0.006  # full resolution: profile reach either way
+  along_step: 4  # ... px between profiles along a line
+  peak: 0.15  # ... an ink peak: this much darker than the profile's median
+  trim: 2.0  # ... px off the fitted line still counted
+  min_peaks: 20  # ... at least this many peaks, else the line stays
+  trials: 500  # ... line proposals from pairs of peaks
+  max_slope: 0.02  # ... turned at most this much from the found line
+
+frame:
+  min_area: 0.2  # the frame covers at least this share of the sheet's area
+  max_angle_off: 20  # degrees a corner may be off a right angle
+  ink_band: 0.0015  # ink within this share of the longer side of a line
+  ink_arm: 0.02  # ... arm length checked at each corner
+  corner_band: 0.003  # ... wider band there: corners of bowed paper shift
+  min_side_ink: 0.6  # a side needs ink along this share of its length
+  max_ink_gap: 0.25  # ... and no gap longer than this share
+  min_corner_ink: 0.5  # a corner needs ink on this share of both arms
+  outer_from: 4  # parallel lines from this many bands beyond a side ...
+  outer_step: 8  # ... checked every this many px along it
+  outer_rounds: 4  # a side moves out to such a line at most this often
+  missing_reach: 0.25  # a missing side is looked for this far in (share of
+  # the frame's width across)
+  sample_step: 0.01  # frame sides measured every this share of their length
+  sample_trim: 3.0  # ... samples off a smooth curve by more (px) dropped
+  corner_move: 3  # ... corners move to where the curves meet, by at most
+  # this many lines.full_reach
+  bow_degree: 3  # ... the curve: a polynomial of this degree along the side
+  min_samples: 0.5  # ... fitted when this share of samples is left, else
+  # the side stays straight
+  min_map_colour: 0.005  # a map sheet: this share of colour in its frame
+  max_colour_outside: 0.01  # map colour outside the frame: share of its area
+  min_colour_area: 0.0002  # kept colour outside: share of the sheet at least
+  colour_margin: 0.005  # ... grown by this
+
+fragment:
+  sheet_width: 1500  # px of a full sheet's frame width when straightened
+  full_sheet: 0.8  # frames at least this share of the widest count as full
+  section_aspect: 1.25  # a survey section: 1000 by 800 fathoms
+  aspect_match: 0.03  # a frame this close to it holds a whole section
+  partial: 0.2  # sizes off a full sheet by more than this: a strip
+  strip_from: 0.004  # edge profile: strip from this share of the side ...
+  strip_to: 0.03  # ... to this share inside the frame line
+  smooth: 0.002  # profiles smoothed over this share of the side (bows)
+  profile_ends: 0.03  # the ends of a profile (frame corners) are left out
+  cross_depth: 0.01  # a crossing line runs through a strip this deep
+  max_drift: 6.0  # ... and moves at most this many px along it per row
+  inner_cover: 0.6  # an inner map edge: inked along this share of a side
+  inner_band: 5  # ... a line within this many px (across) of a row
+  inner_from: 0.03  # ... lying this far in (share of the side) ...
+  inner_to: 0.8  # ... at most
+  blank_colour: 0.003  # beyond it: map colour on at most this share
+  blank_ink: 0.04  # ... and ink on at most this share
+
+matching:
+  max_shift: 0.06  # full sheets: shift along a seam at most this share
+  min_signal: 0.02  # a window with less spread of ink along it is blank
+  window: 0.2  # sides are compared in windows this share of the shorter
+  min_windows: 2  # windows with ink on both sides needed for a score
+  full_windows: 6  # ... a score gets full weight from this many
+  drift_match: 1.0  # a line runs on across a seam: drifts within this
+  cross_match: 4  # px apart, crossings of two sides still match
+  min_crossings: 4  # matched crossings needed to trust their shift
+  cross_reach: 0.01  # crossings are lined up within this share of a side
+  # (below the spacing of parallel hatching, which lines up by chance)
+  cross_bonus: 0.3  # matched crossings add up to this to a seam's score
+  cross_cap: 10  # ... reached at this many
+  min_score: 0.25  # score of a convincing seam
+
+grid:
+  baseline: 0.2  # a seam adds its score less this (weak seams count against)
+  turn_cost: 0.25  # a fragment laid turned costs this (scans are mostly
+  # upright: it must be clearly better)
+  beam: 60  # partial layouts kept in the search
+  starts: 10  # best seams the search starts from
+  half_chance: 3.0  # a seam half a section off: crossings this far beyond
+  # chance (sd) at least
+  tie: 0.005  # layouts this close (share of the score) are a tie: the
+  # crossings decide
+  ambiguous: 0.05  # a layout less than this share of its score ahead of
+  # the next best is ambiguous
+  min_overlap: 0.4  # a strip overlaps a side by this share of the shorter
+  min_strip_score: 4.0  # a strip: matched crossings beyond chance (sd)
+  fit_size: 0.03  # a strip this close to a side's length may be fitted to
+  # its free edge without shift ...
+  flush_share: 0.5  # ... or flush with one end of a side, when the shorter
+  # of the two is at least this share of the longer
+  min_fit_crossings: 5  # ... confirmed by this many matched crossings
+  max_overlap_area: 0.05  # placed fragments overlap by this share at most
+  seam_reach: 0.015  # mending: a seam's content disagrees by at most this
+  # share of fragment.sheet_width ...
+  seam_trim: 3.0  # ... crossings off the fitted shift by more (px) dropped
+  seam_tilt: 0.02  # ... the shift changes along the seam by at most this
+  seam_fade: 0.2  # ... and is mended over this share of the sheet width
+
+content:
+  # Shares of fragment.sheet_width: parcels are where thin ink lines lie
+  # close together, washes are wide, notes stand apart.
+  stroke: 40  # ink: pieces of at least this many px (not paper grain)
+  density: 0.02  # ... thin strokes cover this share around a point
+  around: 0.067  # ... of a square this wide
+  wash: 0.007  # washes: wider than this (not the strokes of a stamp)
+  open: 0.002  # specks narrower than this dropped ...
+  close: 0.005  # ... gaps this wide bridged, holes filled ...
+  neck: 0.008  # ... necks this narrow cut (notes along the boundary)
+  min_area: 0.1  # ... pieces smaller than this share of a sheet dropped
+  min_share: 0.05  # ... or than this share of the largest (title blocks)
+  margin: 0.004  # ... and grown by this, to keep its boundary line
+  seam_gap: 3  # px between placed fragments filled from their edges
+
+boundary:
+  # The village boundary: a red line, washed pink (shares of sheet_width).
+  red: 0.06  # red: the red channel above the others by this (balanced)
+  length: 0.1  # a piece of it spans at least this ...
+  fill: 0.3  # ... filling at most this share of its box (a line)
+  join: 0.004  # pieces this close (misaligned at seams) join
+  gap: 0.2  # ends of pieces this far apart are bridged by a line
+  edge: 0.85  # ... ends at the map's edge: less map than this around them
+  around: 0.04  # ... in a square this wide
+  width: 0.012  # red within this of the outside is the boundary
+  agree: 0.3  # closed: the inside is the map's area within this share
+
+export:
+  seam_band: 0.0007  # frame lines this far either side of a seam (share of
+  # sheet_width) are painted over from both sides
+  sharpen_radius: 1.5  # unsharp mask radius (px) ...
+  sharpen_amount: 2.0  # ... and amount (strong: a very sharp map)
+
+plotting:
+  thumbnail: 1600  # px wide: figures shown in the notebook (full ones saved)
+  frame_display: 2  # scan figures are drawn this many times smaller
+  mosaic_display: 4  # the mosaic is drawn this many times smaller
+  bar: 0.005  # width of a bar of the column and row charts
+  close_up: 0.025  # corner close-ups: half their width
+  surrounding: 0.1  # ... and of the wider view around the corner
+  profile_reach: 0.06  # lightness profiles across a side reach this far out
+  profile_from: 0.03  # ... taken this far along the side from the corner
+  profile_band: 0.006  # ... the darkest of a band this wide along the side
