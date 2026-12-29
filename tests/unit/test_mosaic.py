@@ -211,3 +211,21 @@ def test_a_seam_whose_content_is_off_is_mended_by_bending():
     )
     assert abs(left_shift - 3) < 1.5  # each fragment takes half
     assert abs(right_shift + 3) < 1.5
+
+
+def test_a_field_colour_running_on_across_a_seam_lines_it_up() -> None:
+    colour = np.ones((HEIGHT, 2 * WIDTH, 3), dtype=np.float32)
+    colour[100:220] = (0.55, 0.8, 0.55)  # a green field across the seam
+    colour[300:380] = (0.95, 0.75, 0.6)  # a pink garden
+    ink = np.zeros((HEIGHT, 2 * WIDTH), dtype=np.float32)
+    left = MapFragment(
+        1, FrameStatus.OK, colour[:, :WIDTH].copy(), ink[:, :WIDTH].copy()
+    ).measured()
+    right = MapFragment(
+        2, FrameStatus.OK, colour[:, WIDTH:].copy(), ink[:, WIDTH:].copy()
+    ).measured()
+    shift, score, _ = EdgeMatcher().match_colours(
+        left.edges[Side.RIGHT].colours, right.edges[Side.LEFT].colours
+    )
+    assert abs(shift) <= 2
+    assert score > 0.5

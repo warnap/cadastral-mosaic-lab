@@ -3,12 +3,13 @@
 Two sides are compared piece by piece: the overlap is cut into short
 windows (``window`` of the shorter side, half overlapping) and the
 correlation of the profiles is averaged over the windows with ink in
-both (blank stretches prove nothing). Crossings are matched between the
-two sides: same place within ``cross_match`` px and, with drifts known,
-the line running on in the same direction. Full sheets lie in the grid
-of sections, so their shift along a seam stays small; a strip may lie
-anywhere along a side, so it slides to where most crossings line up and
-is scored by how far its matches exceed chance.
+both (blank stretches prove nothing). Profiles are of the ink, of where
+the map is and of which map colour lies along the side. Crossings are
+matched between the two sides: same place within ``cross_match`` px and,
+with drifts known, the line running on in the same direction. Full
+sheets lie in the grid of sections, so their shift along a seam stays
+small; a strip may lie anywhere along a side, so it slides to where most
+crossings line up and is scored by how far its matches exceed chance.
 """
 
 from dataclasses import dataclass
@@ -340,9 +341,49 @@ class EdgeMatcher:
         Full sheets shift by at most ``max_shift`` of the side from
         ``centre``.
         """
-        reach = round(self.config.max_shift * min(first.size, second.size))
-        shifts = centre + np.arange(-reach, reach + 1)
+        shifts = self._shifts(first.size, second.size, centre)
         scores, windows = self.scores_at(first, second, shifts)
+        return self._best(shifts, scores, windows)
+
+    def match_colours(
+        self, first: np.ndarray, second: np.ndarray, centre: int = 0
+    ) -> tuple[int, float, int]:
+        """Return the best shift of two colour profiles, score, windows.
+
+        Profiles have one row per colour channel; at each shift the score
+        is the mean over the channels with a score (ink in both, see
+        scores_at), the windows those of the best channel.
+        """
+        shifts = self._shifts(first.shape[1], second.shape[1], centre)
+        scored = [
+            self.scores_at(first_channel, second_channel, shifts)
+            for first_channel, second_channel in zip(
+                first, second, strict=True
+            )
+        ]
+        scores = np.stack([channel_scores for channel_scores, _ in scored])
+        windows = np.stack([channel_windows for _, channel_windows in scored])
+        valid = scores > -1
+        counted = valid.sum(axis=0)
+        mean = np.where(
+            counted > 0,
+            np.where(valid, scores, 0).sum(axis=0) / np.maximum(counted, 1),
+            -1.0,
+        )
+        return self._best(shifts, mean, windows.max(axis=0))
+
+    def _shifts(
+        self, first_size: int, second_size: int, centre: int
+    ) -> np.ndarray:
+        """Return the shifts a full sheet may lie at along a seam."""
+        reach = round(self.config.max_shift * min(first_size, second_size))
+        return centre + np.arange(-reach, reach + 1)
+
+    @staticmethod
+    def _best(
+        shifts: np.ndarray, scores: np.ndarray, windows: np.ndarray
+    ) -> tuple[int, float, int]:
+        """Return the shift with the best score, the score and windows."""
         best = int(np.argmax(scores))
         if scores[best] <= -1:
             return 0, -1.0, 0
@@ -359,10 +400,10 @@ class EdgeMatcher:
 
         ``offset``: ``second`` lies that many half sides along the seam
         (half a section off the grid). The score is the windows'
-        correlation (of the ink or, if higher, of the map's area) plus up
-        to ``cross_bonus`` for the matched crossings. The shift is
-        searched only close to none, so positions suffice; directions are
-        left to strips sliding along.
+        correlation (the highest of the ink's, the map area's and the map
+        colours') plus up to ``cross_bonus`` for the matched crossings.
+        The shift is searched only close to none, so positions suffice;
+        directions are left to strips sliding along.
         """
         mine, theirs = where.sides
         first_edge, second_edge = first.edges[mine], second.edges[theirs]
@@ -377,6 +418,12 @@ class EdgeMatcher:
         )
         if by_area > correlation:
             correlation, windows = by_area, area_windows
+        # Which colour runs on counts too: fields keep their wash across.
+        _, by_colour, colour_windows = self.match_colours(
+            first_edge.colours, second_edge.colours, centre
+        )
+        if by_colour > correlation:
+            correlation, windows = by_colour, colour_windows
         positions = first_edge.positions, second_edge.positions
         length = min(first_edge.profile.size, second_edge.profile.size)
         shift, matched = self.refine_shift(*positions, length, centre)

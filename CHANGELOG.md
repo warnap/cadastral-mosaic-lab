@@ -38,6 +38,10 @@
 - A test rejecting single-letter names.
 - Corner error: detected frames against the reference frames of the
   layout files.
+- Seams are also scored by which map colour runs on across them (a
+  chromaticity profile per edge). On the seven archives no pair or seam
+  verdict changes, correct seams score higher, and one tied layout
+  (Przegonina) is now decided.
 
 ### Removed
 

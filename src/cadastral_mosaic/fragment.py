@@ -45,13 +45,16 @@ class FragmentEdge:
     ``area``: the same of the map's area (where the village boundary and
     the edges of woods meet the side); ``crossings``: rows of position
     along the side and drift (px along it per row inwards: the line's
-    direction) of the lines crossing it.
+    direction) of the lines crossing it; ``colours``: which map colour
+    lies along the side, as two rows of chromaticity (red and blue, each
+    against green) of the map colour in the same strip, 0 elsewhere.
     """
 
     side: Side
     profile: np.ndarray
     area: np.ndarray
     crossings: np.ndarray
+    colours: np.ndarray
 
     @property
     def positions(self) -> np.ndarray:
@@ -127,12 +130,27 @@ class MapFragment:
         """Measure the profiles and crossings of the four edges; in place."""
         colours = ColourClassifier(self.config)
         area = colours.map_area(self.colour, self.ink).astype(np.float32)
+        balanced = colours.balance_on_median(self.colour)
+        coloured = colours.map_colour(balanced)
+        green = balanced[..., 1]
+        chromaticity = [
+            np.where(coloured, balanced[..., channel] - green, 0).astype(
+                np.float32
+            )
+            for channel in (0, 2)
+        ]
         self.edges = {
             side: FragmentEdge(
                 side,
                 self.edge_profile(self.ink, side),
                 self.edge_profile(area, side),
                 self.crossings(side),
+                np.stack(
+                    [
+                        self.colour_profile(image, side)
+                        for image in chromaticity
+                    ]
+                ),
             )
             for side in EDGE_ORDER
         }
@@ -261,6 +279,15 @@ class MapFragment:
         strip, length = self._strip(image, side)
         # Ink present or not: the paper's own texture stays out.
         profile = (strip >= self.config.ink.present).mean(axis=0)
+        return self._finished(profile, length)
+
+    def colour_profile(self, image: np.ndarray, side: Side) -> np.ndarray:
+        """Return the mean of an image along a side, just inside the frame."""
+        strip, length = self._strip(image, side)
+        return self._finished(strip.mean(axis=0), length)
+
+    def _finished(self, profile: np.ndarray, length: int) -> np.ndarray:
+        """Return a profile without its ends (the corners), smoothed."""
         ends = round(self.config.fragment.profile_ends * length)
         profile[:ends] = profile[-ends:] = 0
         sigma = max(1.0, self.config.fragment.smooth * length)
