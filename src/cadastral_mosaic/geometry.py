@@ -1,24 +1,90 @@
 """Plane geometry shared by the pipeline: lines, sides, corners, masks.
 
 Points are (x, y) in image pixels; images are indexed [row, column].
-A frame's corners run clockwise from the top left (``CORNERS``); its
-sides are named by where they lie (``SIDES``) and run from one corner
-to the next (``SIDE_CORNERS``).
+A frame's corners run clockwise from the top left (``Corner``); its
+sides are named by where they lie (``Side``) and run from one corner to
+the next (``Side.corners``). Both are string enums, so their values
+("t", "tl", ...) are what files and results store.
 """
 
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import Self
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-SIDES = ("t", "r", "b", "l")
-CORNERS = ("tl", "tr", "br", "bl")
-SIDE_CORNERS = {"t": (0, 1), "r": (1, 2), "b": (2, 3), "l": (3, 0)}
-CORNER_SIDES = {"tl": ("t", "l"), "tr": ("t", "r"), "br": ("b", "r")}
-CORNER_SIDES["bl"] = ("b", "l")
-OPPOSITE = {"t": "b", "b": "t", "l": "r", "r": "l"}
-OUTWARD = {"t": (0, -1), "b": (0, 1), "l": (-1, 0), "r": (1, 0)}
+
+class Side(Enum):
+    """A side of a frame or fragment, named by where it lies."""
+
+    TOP = auto()
+    RIGHT = auto()
+    BOTTOM = auto()
+    LEFT = auto()
+
+    @property
+    def is_horizontal(self) -> bool:
+        """Whether the side runs along x (top or bottom)."""
+        return self in (Side.TOP, Side.BOTTOM)
+
+    @property
+    def is_far(self) -> bool:
+        """Whether the side lies at the far end of its axis (right, bottom)."""
+        return self in (Side.RIGHT, Side.BOTTOM)
+
+    @property
+    def opposite(self) -> "Side":
+        """Return the side across the frame."""
+        return {
+            Side.TOP: Side.BOTTOM,
+            Side.BOTTOM: Side.TOP,
+            Side.LEFT: Side.RIGHT,
+            Side.RIGHT: Side.LEFT,
+        }[self]
+
+    @property
+    def outward(self) -> tuple[int, int]:
+        """Return the unit step (x, y) pointing out of the frame."""
+        return {
+            Side.TOP: (0, -1),
+            Side.BOTTOM: (0, 1),
+            Side.LEFT: (-1, 0),
+            Side.RIGHT: (1, 0),
+        }[self]
+
+    @property
+    def corners(self) -> tuple[int, int]:
+        """Return the indices of its first and second corner (clockwise)."""
+        return {
+            Side.TOP: (0, 1),
+            Side.RIGHT: (1, 2),
+            Side.BOTTOM: (2, 3),
+            Side.LEFT: (3, 0),
+        }[self]
+
+
+class Corner(Enum):
+    """A corner of a frame, clockwise from the top left."""
+
+    TOP_LEFT = auto()
+    TOP_RIGHT = auto()
+    BOTTOM_RIGHT = auto()
+    BOTTOM_LEFT = auto()
+
+    @property
+    def sides(self) -> tuple[Side, Side]:
+        """Return the two sides meeting at the corner."""
+        return {
+            Corner.TOP_LEFT: (Side.TOP, Side.LEFT),
+            Corner.TOP_RIGHT: (Side.TOP, Side.RIGHT),
+            Corner.BOTTOM_RIGHT: (Side.BOTTOM, Side.RIGHT),
+            Corner.BOTTOM_LEFT: (Side.BOTTOM, Side.LEFT),
+        }[self]
+
+
+SIDES = tuple(Side)  # clockwise from the top
+CORNERS = tuple(Corner)  # clockwise from the top left
 
 
 def pixels(share: float, shape: tuple[int, ...]) -> int:
@@ -71,18 +137,20 @@ class Line:
         return cls(centre, axes[0])
 
 
-def corners_of(lines: dict[str, Line]) -> np.ndarray | None:
+def corners_of(lines: dict[Side, Line]) -> np.ndarray | None:
     """Return where four side lines meet, clockwise from the top left."""
-    pairs = (("t", "l"), ("t", "r"), ("b", "r"), ("b", "l"))
-    corners = [lines[first].meet(lines[second]) for first, second in pairs]
+    corners = [
+        lines[first].meet(lines[second])
+        for first, second in (corner.sides for corner in Corner)
+    ]
     if any(corner is None for corner in corners):
         return None
     return np.array(corners)
 
 
-def outward_normal(corners: np.ndarray, side: str) -> np.ndarray:
+def outward_normal(corners: np.ndarray, side: Side) -> np.ndarray:
     """Return the unit normal of a side pointing out of the quadrilateral."""
-    first, second = SIDE_CORNERS[side]
+    first, second = side.corners
     start, stop = corners[first], corners[second]
     direction = (stop - start) / np.linalg.norm(stop - start)
     normal = normal_of(direction)
@@ -104,13 +172,13 @@ def offsets_across(band: float) -> np.ndarray:
     return np.arange(-band, band + 0.5, 1.0)
 
 
-def view_from_side(image: np.ndarray, side: str) -> np.ndarray:
+def view_from_side(image: np.ndarray, side: Side) -> np.ndarray:
     """Return a view of an image with ``side`` as its first row."""
     return {
-        "t": image,
-        "b": image[::-1],
-        "l": image.swapaxes(0, 1),
-        "r": image.swapaxes(0, 1)[::-1],
+        Side.TOP: image,
+        Side.BOTTOM: image[::-1],
+        Side.LEFT: image.swapaxes(0, 1),
+        Side.RIGHT: image.swapaxes(0, 1)[::-1],
     }[side]
 
 

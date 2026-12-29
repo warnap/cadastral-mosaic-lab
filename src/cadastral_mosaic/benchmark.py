@@ -3,7 +3,8 @@
 The layout files say where each sheet lies (its survey section) and, for
 some sheets, where its frame is. Against them, per archive and in total:
 
-- frames: how many scans got an ``ok``, ``ambiguous`` or no frame;
+- frames: how many scans got an ``ok``, ``ambiguous``, no frame or could
+  not be analysed (``error``: white pages);
 - corner error: how far the detected corners lie from the frames in the
   layout file (the worst corner of each sheet, scan px). Some of these
   reference frames were measured by eye, others come from an earlier
@@ -30,18 +31,20 @@ import json
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from cadastral_mosaic import workdir
-from cadastral_mosaic.frame_detection import FrameSummary
+from cadastral_mosaic.frame_detection import FrameStatus, FrameSummary
+from cadastral_mosaic.grid import Verdict
+from cadastral_mosaic.labels import label
 from cadastral_mosaic.layouts import Layout
-from cadastral_mosaic.matching import EdgeMatcher
+from cadastral_mosaic.matching import EdgeMatcher, SeamKind
 from cadastral_mosaic.pipeline import ArchivePipeline, ArchiveRun
-
-NOT_CHECKED = "not in the layout"
+from cadastral_mosaic.workdir import number
 
 
 @dataclass
@@ -51,7 +54,7 @@ class ArchiveScore:
     village: str
     layout: str  # the layout file's name
     seconds: float
-    frames: dict[str, int]  # scans by frame status ("skipped": white)
+    frames: dict[FrameStatus, int]  # scans by frame status
     scans: int  # scans named in the layout
     placed: int  # ... placed by the grid
     pairs: int  # neighbour pairs of full sheets in the layout
@@ -101,8 +104,9 @@ def why_unplaced(summary: FrameSummary | None) -> str:
     if summary.frame is None:
         return f"no frame: {summary.reason}"
     if not summary.holds_map:
-        return f"frame holds no map colour ({summary.status})"
-    return f"not placed by the grid ({summary.status}: {summary.reason})"
+        return f"frame holds no map colour ({label(summary.status)})"
+    status = label(summary.status)
+    return f"not placed by the grid ({status}: {summary.reason})"
 
 
 def score(run: ArchiveRun, layout_name: str, seconds: float) -> ArchiveScore:
@@ -110,22 +114,22 @@ def score(run: ArchiveRun, layout_name: str, seconds: float) -> ArchiveScore:
     grid, layout = run.grid, run.layout
     assert grid is not None and layout is not None
     summaries = {
-        int(summary.name.split()[-1]): summary for summary in run.summaries
+        number(path): summary
+        for path, summary in zip(run.paths, run.summaries, strict=True)
     }
-    frames = Counter(
-        "skipped" if summary.error else summary.status
-        for summary in run.summaries
-    )
+    frames = Counter(summary.status for summary in run.summaries)
     in_layout = set(layout.cells())
     placed = {key[0] for key in grid.placed}
     agreeing = {
         frozenset((seam.first[0], seam.second[0]))
         for seam, verdict in zip(grid.seams, run.verdicts, strict=True)
-        if verdict == "agrees"
+        if verdict.verdict is Verdict.AGREES
     }
     expected = layout.neighbour_pairs()
     weak = EdgeMatcher(grid.config).is_weak
-    residuals = [seam.residual for seam in grid.seams if seam.kind == "grid"]
+    residuals = [
+        seam.residual for seam in grid.seams if seam.kind == SeamKind.GRID
+    ]
     report = grid.report
     return ArchiveScore(
         village=layout.village,
@@ -138,10 +142,10 @@ def score(run: ArchiveRun, layout_name: str, seconds: float) -> ArchiveScore:
         joined=len(expected & agreeing),
         missing_pairs=sorted(sorted(pair) for pair in expected - agreeing),
         wrong_seams=[
-            f"{seam.kind} {seam.first[0]}-{seam.second[0]} {seam.where}: "
-            f"{verdict}"
+            f"{label(seam.kind)} {seam.first[0]}-{seam.second[0]} "
+            f"{label(seam.where)}: {verdict}"
             for seam, verdict in zip(grid.seams, run.verdicts, strict=True)
-            if verdict not in ("agrees", NOT_CHECKED)
+            if verdict.verdict is Verdict.DISAGREES
         ],
         unplaced={
             scan: why_unplaced(summaries.get(scan))
@@ -156,9 +160,11 @@ def score(run: ArchiveRun, layout_name: str, seconds: float) -> ArchiveScore:
         weak_seams=[
             f"{seam.first[0]}-{seam.second[0]}"
             for seam in grid.seams
-            if seam.kind == "grid" and weak(seam)
+            if seam.kind == SeamKind.GRID and weak(seam)
         ],
-        joined_seams=sum(verdict == "agrees" for verdict in run.verdicts),
+        joined_seams=sum(
+            check.verdict is Verdict.AGREES for check in run.verdicts
+        ),
     )
 
 
@@ -183,7 +189,7 @@ def details(run: ArchiveRun, archive: ArchiveScore) -> dict[str, Any]:
                 for summary in run.summaries
             ],
             "seams": [
-                dataclasses.asdict(seam) | {"verdict": verdict}
+                dataclasses.asdict(seam) | {"verdict": str(verdict)}
                 for seam, verdict in zip(grid.seams, run.verdicts, strict=True)
             ],
             "placed": {
@@ -195,13 +201,15 @@ def details(run: ArchiveRun, archive: ArchiveScore) -> dict[str, Any]:
 
 
 def plain(value: Any) -> Any:
-    """Return a value with arrays and numpy numbers made JSON-friendly."""
+    """Return a value with arrays, numbers and enums made JSON-friendly."""
+    if isinstance(value, Enum):
+        return label(value)
     if isinstance(value, np.ndarray):
         return np.round(value, 2).tolist()
     if isinstance(value, np.generic):
         return value.item()
     if isinstance(value, dict):
-        return {str(key): plain(item) for key, item in value.items()}
+        return {str(plain(key)): plain(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         return [plain(item) for item in value]
     return value
@@ -209,7 +217,7 @@ def plain(value: Any) -> Any:
 
 def totals(scores: list[ArchiveScore]) -> dict[str, Any]:
     """Return the scores summed over all archives."""
-    frames: Counter[str] = Counter()
+    frames: Counter[FrameStatus] = Counter()
     for archive in scores:
         frames.update(archive.frames)
     errors = [
@@ -224,7 +232,7 @@ def totals(scores: list[ArchiveScore]) -> dict[str, Any]:
         for error in archive.corner_errors.values()
     )
     return {
-        "frames": dict(frames),
+        "frames": {label(status): count for status, count in frames.items()},
         "placed": f"{sum(archive.placed for archive in scores)}/"
         f"{sum(archive.scans for archive in scores)}",
         "neighbour pairs": f"{sum(archive.joined for archive in scores)}/"
@@ -245,10 +253,13 @@ def table(scores: list[ArchiveScore]) -> str:
     """Return the scores as a plain text table, one archive per row."""
 
     def frames(archive: ArchiveScore) -> str:
-        counts = archive.frames
-        return (
-            f"{counts.get('ok', 0)}/{counts.get('ambiguous', 0)}/"
-            f"{counts.get('no_frame', 0)}"
+        statuses = (
+            FrameStatus.OK,
+            FrameStatus.AMBIGUOUS,
+            FrameStatus.NO_FRAME,
+        )
+        return "/".join(
+            str(archive.frames.get(status, 0)) for status in statuses
         )
 
     def corners(archive: ArchiveScore) -> str:

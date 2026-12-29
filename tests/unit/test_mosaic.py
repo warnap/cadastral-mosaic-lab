@@ -6,8 +6,10 @@ import pytest
 from cadastral_mosaic.config import DEFAULT
 from cadastral_mosaic.content import MapContent
 from cadastral_mosaic.fragment import MapFragment
+from cadastral_mosaic.frame_detection import FrameStatus
+from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.grid import ConnectionGrid
-from cadastral_mosaic.matching import EdgeMatcher, Seam
+from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
 from cadastral_mosaic.warping import coons_grid
 
 WIDTH, HEIGHT = 600, 480
@@ -34,7 +36,7 @@ def ink_map(
 def fragment(number: int, ink: np.ndarray) -> MapFragment:
     """Return a straightened fragment made of a piece of the ink."""
     colour = np.dstack([1 - ink] * 3)
-    return MapFragment(number, "ok", colour, ink).measured()
+    return MapFragment(number, FrameStatus.OK, colour, ink).measured()
 
 
 def test_crossings_line_up_two_neighbours():
@@ -42,7 +44,9 @@ def test_crossings_line_up_two_neighbours():
     left = fragment(1, ink[:, :WIDTH].copy())
     right = fragment(2, ink[:, WIDTH:].copy())
     shift, matched = EdgeMatcher().refine_shift(
-        left.edges["r"].crossings, right.edges["l"].crossings, HEIGHT
+        left.edges[Side.RIGHT].crossings,
+        right.edges[Side.LEFT].crossings,
+        HEIGHT,
     )
     assert matched >= MIN_CROSSINGS
     assert abs(shift) <= 2
@@ -55,7 +59,11 @@ def test_neighbours_are_joined_side_by_side():
     ).assemble()
     assert len(grid.seams) == 1
     seam = grid.seams[0]
-    assert (seam.first, seam.second, seam.where) == ((1, 0), (2, 0), "right")
+    assert (seam.first, seam.second, seam.where) == (
+        (1, 0),
+        (2, 0),
+        SeamDirection.RIGHT,
+    )
     assert seam.crossings >= MIN_CROSSINGS
     assert grid.placed[(2, 0)][0] - grid.placed[(1, 0)][0] == WIDTH
     assert abs(grid.placed[(2, 0)][1] - grid.placed[(1, 0)][1]) <= 2
@@ -76,7 +84,9 @@ def test_a_declared_connection_is_kept_even_against_the_ink():
     grid = ConnectionGrid(
         [fragment(1, ink[:, :WIDTH]), fragment(2, ink[:, WIDTH:])]
     )
-    grid.connect(2, 1, "right")  # by hand: 1 right of 2, not as drawn
+    grid.connect(
+        2, 1, SeamDirection.RIGHT
+    )  # by hand: 1 right of 2, not as drawn
     grid.assemble()
     assert grid.placed[(1, 0)][0] - grid.placed[(2, 0)][0] == WIDTH
     (seam,) = grid.seams
@@ -90,7 +100,7 @@ def test_connecting_a_strip_is_refused():
     strip = fragment(2, ink[HEIGHT:, :WIDTH].copy())
     grid = ConnectionGrid([sheet, strip])
     with pytest.raises(ValueError, match="not a full sheet"):
-        grid.connect(1, 2, "below")
+        grid.connect(1, 2, SeamDirection.BELOW)
 
 
 def test_a_flap_scanned_sideways_is_turned_and_put_below():
@@ -119,9 +129,9 @@ def test_a_sheet_drawn_only_above_a_grid_line_is_cut_there():
     line = 3 * HEIGHT // 4
     ink[line + 1 :], colour[line + 1 :] = 0, 1  # blank paper below
     ink[line - 1 : line + 2] = 1  # the grid line ending the map
-    cut = MapFragment(1, "ok", colour, ink).trimmed()
-    assert abs(cut.cut["b"] - (HEIGHT - line)) <= 3
-    assert set(cut.cut) == {"b"}
+    cut = MapFragment(1, FrameStatus.OK, colour, ink).trimmed()
+    assert abs(cut.cut[Side.BOTTOM] - (HEIGHT - line)) <= 3
+    assert set(cut.cut) == {Side.BOTTOM}
     full = fragment(2, ink_map()[:, :WIDTH].copy()).trimmed()
     assert not full.cut
 
@@ -133,7 +143,7 @@ def test_only_the_map_is_kept_not_blank_paper_or_lettering():
     ink = np.zeros((1200, 1500), dtype=np.float32)
     ink[60:80, 50:500] = 1  # a name written on the blank paper
     colour[60:80, 50:500] = 0.2
-    laid = {(1, 0): MapFragment(1, "ok", colour, ink)}
+    laid = {(1, 0): MapFragment(1, FrameStatus.OK, colour, ink)}
     mask = MapContent().mask({(1, 0): (0, 0)}, laid)
     assert mask[600, 750]  # the parcel inside the field stays
     assert mask[220, 320]
@@ -149,7 +159,7 @@ def test_a_bowed_frame_is_straightened_along_its_sides():
     top = np.column_stack(
         [10 + 200 * shares, 20 + 8 * 4 * shares * (1 - shares)]
     )
-    grid = coons_grid(frame, {"t": top}, 100, 50)  # (row, column)
+    grid = coons_grid(frame, {Side.TOP: top}, 100, 50)  # (row, column)
     assert np.allclose(grid[:, 0, 0], (20, 10))
     assert abs(grid[0, 0, 50] - 28) < 0.5  # the top row follows the sag
     assert abs(grid[0, 49, 50] - (120 - 100 / 50)) < 0.5  # the bottom: not
@@ -164,7 +174,7 @@ def test_a_broken_boundary_is_closed_and_cut_on_its_red_line():
     ring = (radius >= 400) & (radius < 410) & ~gap
     colour[ring] = (0.95, 0.55, 0.6)  # the boundary, red, broken
     ink = np.zeros((1200, 1500), dtype=np.float32)
-    laid = {(1, 0): MapFragment(1, "ok", colour, ink)}
+    laid = {(1, 0): MapFragment(1, FrameStatus.OK, colour, ink)}
     placed = {(1, 0): (0, 0)}
     content = MapContent()
     area = content.village_area(placed, laid, content.mask(placed, laid))
@@ -177,10 +187,10 @@ def test_a_broken_boundary_is_closed_and_cut_on_its_red_line():
 
 def test_a_sheet_scanned_at_another_size_is_scaled():
     sheet = fragment(1, ink_map()[:, :WIDTH].copy())
-    sheet.cut = {"b": 100}
+    sheet.cut = {Side.BOTTOM: 100}
     smaller = sheet.scaled(0.5)
     assert smaller.size == (WIDTH // 2, HEIGHT // 2)
-    assert smaller.cut == {"b": 50}
+    assert smaller.cut == {Side.BOTTOM: 50}
 
 
 def test_a_seam_whose_content_is_off_is_mended_by_bending():
@@ -191,7 +201,9 @@ def test_a_seam_whose_content_is_off_is_mended_by_bending():
     )
     grid.placed = {(1, 0): (0, 0), (2, 0): (WIDTH, 0)}
     grid.laid = {fragment.key: fragment for fragment in grid.fragments}
-    grid.seams = [Seam((1, 0), (2, 0), "right", 0, 0.5, crossings=10)]
+    grid.seams = [
+        Seam((1, 0), (2, 0), SeamDirection.RIGHT, 0, 0.5, crossings=10)
+    ]
     grid.mend_seams()
     assert grid.seams[0].residual < 2
     (_, left_shift, _), (_, right_shift, _) = (

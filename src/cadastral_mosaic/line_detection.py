@@ -26,7 +26,7 @@ from scipy import ndimage
 from skimage.transform import probabilistic_hough_line
 
 from cadastral_mosaic.config import DEFAULT, Config
-from cadastral_mosaic.geometry import SIDES, Line, pixels
+from cadastral_mosaic.geometry import SIDES, Line, Side, pixels
 
 
 @dataclass
@@ -93,16 +93,16 @@ class LineDetector:
 
     def group(
         self, found: np.ndarray, sheet: np.ndarray
-    ) -> dict[str, list[LineCandidate]]:
+    ) -> dict[Side, list[LineCandidate]]:
         """Group each side's segments into lines, outermost first."""
         rows, columns = np.nonzero(sheet)
         centre_x = (columns.min() + columns.max()) / 2
         centre_y = (rows.min() + rows.max()) / 2
         extent = {
-            "t": float(np.ptp(columns)),
-            "b": float(np.ptp(columns)),
-            "l": float(np.ptp(rows)),
-            "r": float(np.ptp(rows)),
+            Side.TOP: float(np.ptp(columns)),
+            Side.BOTTOM: float(np.ptp(columns)),
+            Side.LEFT: float(np.ptp(rows)),
+            Side.RIGHT: float(np.ptp(rows)),
         }
         run_x = found[:, 2] - found[:, 0]
         run_y = found[:, 3] - found[:, 1]
@@ -114,22 +114,22 @@ class LineDetector:
         width = pixels(self.config.line_width, sheet.shape)
         grouped = {}
         for side in SIDES:
-            horizontal = side in "tb"
+            horizontal = side.is_horizontal
             if horizontal:
                 above = middle_y < centre_y
-                chosen = level & (above if side == "t" else ~above)
+                chosen = level & (above if side == Side.TOP else ~above)
                 slope = np.tan(np.radians(angle))
                 offset = middle_y + slope * (centre_x - middle_x)
                 direction = angle
             else:
                 before = middle_x < centre_x
-                chosen = ~level & (before if side == "l" else ~before)
+                chosen = ~level & (before if side == Side.LEFT else ~before)
                 plumb = angle - 90 * np.sign(angle)  # degrees off plumb
                 slope = np.tan(np.radians(-plumb))
                 offset = middle_x + slope * (centre_y - middle_y)
                 direction = plumb
             index = np.flatnonzero(chosen)
-            outward = -1 if side in "tl" else 1
+            outward = 1 if side.is_far else -1
             index = index[np.argsort(-outward * offset[index])]
             members: list[list[int]] = []
             lines: list[LineCandidate] = []
@@ -160,14 +160,14 @@ class LineDetector:
         return grouped
 
     def choose(
-        self, lines: dict[str, list[LineCandidate]]
-    ) -> tuple[dict[str, LineCandidate | None], dict[str, float]]:
+        self, lines: dict[Side, list[LineCandidate]]
+    ) -> tuple[dict[Side, LineCandidate | None], dict[Side, float]]:
         """Return each side's frame line and its cover.
 
         The outermost line covering ``min_cover``, else the best covering
         ``weak_cover``, else none.
         """
-        chosen: dict[str, LineCandidate | None] = {}
+        chosen: dict[Side, LineCandidate | None] = {}
         cover = {}
         for side, candidates in lines.items():
             strong = [

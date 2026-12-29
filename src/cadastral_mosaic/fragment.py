@@ -26,11 +26,13 @@ from scipy import ndimage
 
 from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config import DEFAULT, Config
-from cadastral_mosaic.geometry import view_from_side
+from cadastral_mosaic.frame_detection import FrameStatus
+from cadastral_mosaic.geometry import Side, view_from_side
 from cadastral_mosaic.ink_extraction import InkExtractor
 from cadastral_mosaic.warping import coons_grid, sample_image
 
-EDGE_ORDER = "tblr"  # the order edges are measured (and ties broken) in
+# The order edges are measured (and ties between cuts broken) in.
+EDGE_ORDER = (Side.TOP, Side.BOTTOM, Side.LEFT, Side.RIGHT)
 
 Key = tuple[int, int]  # scan number and quarter turns clockwise
 
@@ -46,7 +48,7 @@ class FragmentEdge:
     direction) of the lines crossing it.
     """
 
-    side: str
+    side: Side
     profile: np.ndarray
     area: np.ndarray
     crossings: np.ndarray
@@ -62,12 +64,12 @@ class MapFragment:
     """A straightened map fragment (a sheet or a strip), possibly turned."""
 
     number: int
-    status: str
+    status: FrameStatus
     colour: np.ndarray  # (h, w, 3) floats 0-1
     ink: np.ndarray  # (h, w) floats 0-1
     turns: int = 0  # quarter turns clockwise from the scan
-    cut: dict[str, int] = field(default_factory=dict)  # px cut off inside
-    edges: dict[str, FragmentEdge] = field(default_factory=dict)
+    cut: dict[Side, int] = field(default_factory=dict)  # px cut off inside
+    edges: dict[Side, FragmentEdge] = field(default_factory=dict)
     config: Config = field(default=DEFAULT, repr=False, compare=False)
 
     @property
@@ -80,10 +82,10 @@ class MapFragment:
         """Return the scan number and the turns."""
         return self.number, self.turns
 
-    def length_of(self, side: str) -> int:
+    def length_of(self, side: Side) -> int:
         """Return the length of a side in px."""
         width, height = self.size
-        return width if side in "tb" else height
+        return width if side.is_horizontal else height
 
     @classmethod
     def from_scan(
@@ -91,9 +93,9 @@ class MapFragment:
         number: int,
         scan: np.ndarray,
         frame: np.ndarray,
-        edges: dict[str, np.ndarray] | None,
+        edges: dict[Side, np.ndarray] | None,
         paper: np.ndarray,
-        status: str,
+        status: FrameStatus,
         scale: float,
         config: Config = DEFAULT,
     ) -> Self:
@@ -189,10 +191,10 @@ class MapFragment:
                 break
             height, width = ink.shape
             rows, columns = {
-                "t": (slice(depth, height), slice(0, width)),
-                "b": (slice(0, height - depth), slice(0, width)),
-                "l": (slice(0, height), slice(depth, width)),
-                "r": (slice(0, height), slice(0, width - depth)),
+                Side.TOP: (slice(depth, height), slice(0, width)),
+                Side.BOTTOM: (slice(0, height - depth), slice(0, width)),
+                Side.LEFT: (slice(0, height), slice(depth, width)),
+                Side.RIGHT: (slice(0, height), slice(0, width - depth)),
             }[side]
             colour = np.ascontiguousarray(colour[rows, columns])
             ink = np.ascontiguousarray(ink[rows, columns])
@@ -200,7 +202,7 @@ class MapFragment:
         return replace(self, colour=colour, ink=ink, cut=cut).measured()
 
     def inner_edge(
-        self, ink: np.ndarray, coloured: np.ndarray, side: str
+        self, ink: np.ndarray, coloured: np.ndarray, side: Side
     ) -> int:
         """Return how far in from a side the map ends at an inked line (px).
 
@@ -239,22 +241,22 @@ class MapFragment:
                 return row
         return 0
 
-    def _strip(self, image: np.ndarray, side: str) -> tuple[np.ndarray, int]:
+    def _strip(self, image: np.ndarray, side: Side) -> tuple[np.ndarray, int]:
         """Return the strip just inside a side (along it) and its length."""
         settings = self.config.fragment
         height, width = image.shape
-        length = width if side in "tb" else height
+        length = width if side.is_horizontal else height
         near = max(2, round(settings.strip_from * length))
         far = max(near + 3, round(settings.strip_to * length))
         strip = {
-            "t": image[near:far, :],
-            "b": image[height - far : height - near, :],
-            "l": image[:, near:far].T,
-            "r": image[:, width - far : width - near].T,
+            Side.TOP: image[near:far, :],
+            Side.BOTTOM: image[height - far : height - near, :],
+            Side.LEFT: image[:, near:far].T,
+            Side.RIGHT: image[:, width - far : width - near].T,
         }[side]
         return strip, length
 
-    def edge_profile(self, image: np.ndarray, side: str) -> np.ndarray:
+    def edge_profile(self, image: np.ndarray, side: Side) -> np.ndarray:
         """Return the ink along a side in a strip just inside the frame."""
         strip, length = self._strip(image, side)
         # Ink present or not: the paper's own texture stays out.
@@ -264,7 +266,7 @@ class MapFragment:
         sigma = max(1.0, self.config.fragment.smooth * length)
         return ndimage.gaussian_filter1d(profile, sigma)
 
-    def crossings(self, side: str) -> np.ndarray:
+    def crossings(self, side: Side) -> np.ndarray:
         """Return where lines cross a side: rows of position and drift.
 
         A line running across the edge passes through the whole depth of
@@ -282,14 +284,14 @@ class MapFragment:
         settings = self.config.fragment
         ink = self.ink
         height, width = ink.shape
-        length = width if side in "tb" else height
+        length = width if side.is_horizontal else height
         near = max(2, round(settings.strip_from * length))
         far = near + max(4, round(settings.cross_depth * length))
         strip = {
-            "t": ink[near:far, :],
-            "b": ink[height - near - 1 : height - far - 1 : -1, :],
-            "l": ink[:, near:far].T,
-            "r": ink[:, width - near - 1 : width - far - 1 : -1].T,
+            Side.TOP: ink[near:far, :],
+            Side.BOTTOM: ink[height - near - 1 : height - far - 1 : -1, :],
+            Side.LEFT: ink[:, near:far].T,
+            Side.RIGHT: ink[:, width - near - 1 : width - far - 1 : -1].T,
         }[side]  # first row next to the frame, along the side
         labels, count = ndimage.label(
             strip >= self.config.ink.present, structure=np.ones((3, 3))

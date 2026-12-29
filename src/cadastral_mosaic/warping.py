@@ -4,12 +4,12 @@ import numpy as np
 from scipy import ndimage
 from skimage.transform import ProjectiveTransform, warp
 
-from cadastral_mosaic.geometry import SIDE_CORNERS
+from cadastral_mosaic.geometry import Side
 
 
 def coons_grid(
     corners: np.ndarray,
-    edges: dict[str, np.ndarray] | None,
+    edges: dict[Side, np.ndarray] | None,
     width: int,
     height: int,
 ) -> np.ndarray:
@@ -23,8 +23,8 @@ def coons_grid(
     """
     corners = np.asarray(corners, dtype=float)
 
-    def curve(side: str, count: int, reverse: bool) -> np.ndarray:
-        first, second = SIDE_CORNERS[side]
+    def curve(side: Side, count: int, reverse: bool) -> np.ndarray:
+        first, second = side.corners
         points = None if edges is None else edges.get(side)
         if points is None:
             points = np.array([corners[first], corners[second]])
@@ -39,8 +39,10 @@ def coons_grid(
             axis=1,
         )
 
-    top, bottom = curve("t", width, False), curve("b", width, True)
-    left, right = curve("l", height, True), curve("r", height, False)
+    top = curve(Side.TOP, width, False)
+    bottom = curve(Side.BOTTOM, width, True)
+    left = curve(Side.LEFT, height, True)
+    right = curve(Side.RIGHT, height, False)
     across = (np.arange(width) / width)[None, :, None]
     down = (np.arange(height) / height)[:, None, None]
     bilinear = (
@@ -81,7 +83,7 @@ def sample_image(image: np.ndarray, grid: np.ndarray) -> np.ndarray:
 
 def bend_image(
     image: np.ndarray,
-    bends: list[tuple[str, float, float]],
+    bends: list[tuple[Side, float, float]],
     fade: float,
     factor: float = 1.0,
 ) -> np.ndarray:
@@ -101,12 +103,12 @@ def bend_image(
     down = np.zeros((height, width), dtype=np.float32)
     across = np.zeros((height, width), dtype=np.float32)
     for side, shift, tilt in bends:
-        if side in "lr":
-            depth = columns if side == "l" else (width - 1 - columns)
+        if not side.is_horizontal:
+            depth = columns if side == Side.LEFT else (width - 1 - columns)
             weight = np.clip(1 - depth / fade_px, 0, 1)
             down += (shift * factor + tilt * rows) * weight
         else:
-            depth = rows if side == "t" else (height - 1 - rows)
+            depth = rows if side == Side.TOP else (height - 1 - rows)
             weight = np.clip(1 - depth / fade_px, 0, 1)
             across += (shift * factor + tilt * columns) * weight
     grid = np.stack([rows - down, columns - across])

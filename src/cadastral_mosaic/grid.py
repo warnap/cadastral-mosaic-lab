@@ -27,21 +27,84 @@ full sheets, ``attach`` for strips and flaps) and the rest is searched:
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
+from enum import Enum, auto
 
 import numpy as np
 
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.fragment import Key, MapFragment, split_full
-from cadastral_mosaic.geometry import OPPOSITE
-from cadastral_mosaic.matching import MEETING_SIDES, EdgeMatcher, Seam
+from cadastral_mosaic.geometry import Side
+from cadastral_mosaic.labels import label
+from cadastral_mosaic.matching import (
+    EdgeMatcher,
+    Seam,
+    SeamDirection,
+    SeamKind,
+)
 from cadastral_mosaic.warping import bend_image
 
 Cell = tuple[int, int]  # column and row in half sections
 Position = tuple[int, int]  # px of the top left corner in the mosaic
-SeamTable = dict[tuple[Key, Key, str, int], Seam]  # first, second, where,
+SeamTable = dict[
+    tuple[Key, Key, SeamDirection, int], Seam
+]  # first, second, where,
 # offset
 Form = frozenset[tuple[Key, int, int]]  # a layout wherever it lies
-FLAP_SIDES = ("left of", "right of", "above", "below")
+
+
+class FlapSide(Enum):
+    """Where an attached strip lies from its sheet (as headers say)."""
+
+    LEFT_OF = auto()
+    RIGHT_OF = auto()
+    ABOVE = auto()
+    BELOW = auto()
+
+    @property
+    def sheet_side(self) -> Side:
+        """Return the side of the sheet the strip lies along."""
+        return {
+            FlapSide.LEFT_OF: Side.LEFT,
+            FlapSide.RIGHT_OF: Side.RIGHT,
+            FlapSide.ABOVE: Side.TOP,
+            FlapSide.BELOW: Side.BOTTOM,
+        }[self]
+
+
+class Verdict(Enum):
+    """What known sections say about a seam."""
+
+    AGREES = auto()
+    DISAGREES = auto()
+    NOT_IN_LAYOUT = auto()  # a fragment has no known cell
+
+
+@dataclass(frozen=True)
+class SeamCheck:
+    """A seam checked against known cells (in sections).
+
+    ``across`` and ``down`` are where the second fragment's cell lies from
+    the first's, when the layout knows both.
+    """
+
+    verdict: Verdict
+    across: float | None = None
+    down: float | None = None
+
+    def __str__(self) -> str:
+        """Return the check as a short note."""
+        if self.verdict is Verdict.DISAGREES:
+            return f"layout says {self.across:+.2f}, {self.down:+.2f}"
+        return label(self.verdict)
+
+
+@dataclass(frozen=True)
+class Placement:
+    """Scan numbers by how the grid placed their fragments."""
+
+    by_image: list[int]  # by matching seams
+    from_metadata: list[int]  # only where an attachment declared them
+    unplaced: list[int]
 
 
 @dataclass(frozen=True)
@@ -50,7 +113,7 @@ class Connection:
 
     first: Key
     second: Key
-    where: str  # "right" or "below"
+    where: SeamDirection
     offset: int = 0  # half sections along the seam
 
 
@@ -59,7 +122,7 @@ class Attachment:
     """A strip or flap declared to lie on a side of a full sheet."""
 
     sheet: int  # scan number of the sheet
-    side: str  # "left of", "right of", "above" or "below"
+    side: FlapSide
     turns: int = 0  # quarter turns clockwise that set the strip upright
 
 
@@ -81,14 +144,14 @@ class LayoutReport:
 class BuiltSide:
     """Edges of placed fragments on one line: where a strip may be added.
 
-    ``side`` is the fragments' side ("t", "b", "l", "r"); a strip meets
+    ``side`` is the fragments' side; a strip meets
     it with its opposite side. ``line`` is the coordinate of the edge (y
     for "t" and "b", x for "l" and "r"), ``start`` where the side begins
     along it; ``crossings`` the fragments' crossings along it from
     ``start``, ``members`` each fragment's key, start and end along it.
     """
 
-    side: str
+    side: Side
     line: int
     start: int
     crossings: np.ndarray
@@ -134,7 +197,7 @@ class ConnectionGrid:
         self.placed: dict[Key, Position] = {}
         self.laid: dict[Key, MapFragment] = {}
         self.seams: list[Seam] = []
-        self.bends: dict[Key, list[tuple[str, float, float]]] = {}
+        self.bends: dict[Key, list[tuple[Side, float, float]]] = {}
         self.report = LayoutReport()
 
     # Declaring the grid by hand.
@@ -143,18 +206,14 @@ class ConnectionGrid:
         self,
         first: int | Key,
         second: int | Key,
-        where: str,
+        where: SeamDirection,
         offset: int = 0,
     ) -> None:
         """Declare full sheet ``second`` right of (or below) ``first``.
 
         Sheets are scan numbers or (number, turns) keys with turns 0 or 2
-        (upside down). ``offset``: half sections along the seam.
+        (upside down); ``offset``: half sections along the seam.
         """
-        if where not in MEETING_SIDES:
-            raise ValueError(
-                f"where must be 'right' or 'below', not {where!r}"
-            )
         full = {fragment.number for fragment in self.full}
         keys: list[Key] = []
         for sheet in (first, second):
@@ -171,15 +230,13 @@ class ConnectionGrid:
         self.connections.append(Connection(keys[0], keys[1], where, offset))
 
     def attach(
-        self, strip: int, sheet: int, side: str, turns: int = 0
+        self, strip: int, sheet: int, side: FlapSide, turns: int = 0
     ) -> None:
         """Declare where a strip lies if the ink cannot place it.
 
-        ``side``: "left of", "right of", "above" or "below" the full sheet
-        ``sheet``; ``turns``: quarter turns clockwise that set it upright.
+        ``side``: where it lies from the full sheet ``sheet``; ``turns``:
+        quarter turns clockwise that set it upright.
         """
-        if side not in FLAP_SIDES:
-            raise ValueError(f"side must be one of {FLAP_SIDES}")
         self.attachments[strip] = Attachment(sheet, side, turns)
 
     # Laying the grid out.
@@ -226,7 +283,7 @@ class ConnectionGrid:
             for second in sheets.values():
                 if first.number == second.number:
                     continue
-                for where in MEETING_SIDES:
+                for where in SeamDirection:
                     on_grid = self.matcher.seam_between(first, second, where)
                     found.append(on_grid)
                     for offset in (-1, 1):
@@ -263,7 +320,7 @@ class ConnectionGrid:
                     continue
                 step = (
                     (2, connection.offset)
-                    if connection.where == "right"
+                    if connection.where == SeamDirection.RIGHT
                     else (connection.offset, 2)
                 )
                 if first in cells:
@@ -308,13 +365,13 @@ class ConnectionGrid:
         for other, (other_column, other_row) in cells.items():
             across, down = column - other_column, row - other_row
             if across == 2 and abs(down) <= 1:
-                yield table.get((other, key, "right", down))
+                yield table.get((other, key, SeamDirection.RIGHT, down))
             elif across == -2 and abs(down) <= 1:
-                yield table.get((key, other, "right", -down))
+                yield table.get((key, other, SeamDirection.RIGHT, -down))
             elif down == 2 and abs(across) <= 1:
-                yield table.get((other, key, "below", across))
+                yield table.get((other, key, SeamDirection.BELOW, across))
             elif down == -2 and abs(across) <= 1:
-                yield table.get((key, other, "below", -across))
+                yield table.get((key, other, SeamDirection.BELOW, -across))
 
     def _gain(
         self, key: Key, cell: Cell, cells: dict[Key, Cell], table: SeamTable
@@ -363,7 +420,7 @@ class ConnectionGrid:
             for seam in convincing[: settings.starts]:
                 step = (
                     (2, seam.offset)
-                    if seam.where == "right"
+                    if seam.where == SeamDirection.RIGHT
                     else (seam.offset, 2)
                 )
                 cost = settings.turn_cost * (
@@ -527,7 +584,7 @@ class ConnectionGrid:
                     continue
                 if seam.score <= 0 and not seam.declared:
                     continue
-                side = height if seam.where == "right" else width
+                side = height if seam.where == SeamDirection.RIGHT else width
                 off_grid = seam.shift - seam.offset * side / 2
                 used.append(replace(seam, residual=float(abs(off_grid))))
         return placed, used
@@ -575,16 +632,16 @@ class ConnectionGrid:
     def built_sides(self) -> list[BuiltSide]:
         """Group the edges of the placed fragments by the line they lie on."""
         tolerance = self.config.matching.cross_match
-        edges: dict[tuple[str, int], list[tuple[Key, int, int]]] = {}
+        edges: dict[tuple[Side, int], list[tuple[Key, int, int]]] = {}
         for key, (left, top) in self.placed.items():
             width, height = self.laid[key].size
             for side, line, begin in (
-                ("t", top, left),
-                ("b", top + height, left),
-                ("l", left, top),
-                ("r", left + width, top),
+                (Side.TOP, top, left),
+                (Side.BOTTOM, top + height, left),
+                (Side.LEFT, left, top),
+                (Side.RIGHT, left + width, top),
             ):
-                length = width if side in "tb" else height
+                length = width if side.is_horizontal else height
                 group = next(
                     (
                         members
@@ -668,12 +725,12 @@ class ConnectionGrid:
         strip_width, strip_height = strip.size
         along = side.start + shift
         position = {
-            "b": (along, side.line),
-            "t": (along, side.line - strip_height),
-            "r": (side.line, along),
-            "l": (side.line - strip_width, along),
+            Side.BOTTOM: (along, side.line),
+            Side.TOP: (along, side.line - strip_height),
+            Side.RIGHT: (side.line, along),
+            Side.LEFT: (side.line - strip_width, along),
         }[side.side]
-        length = strip_width if side.side in "tb" else strip_height
+        length = strip_width if side.side.is_horizontal else strip_height
         key, begin, _ = max(
             side.members,
             key=lambda member: (
@@ -682,12 +739,16 @@ class ConnectionGrid:
         )
         offset = along - begin  # the strip along that fragment
         sheet = self.laid[key]
-        where = "below" if side.side in "tb" else "right"
-        if side.side in "br":
+        where = (
+            SeamDirection.BELOW
+            if side.side.is_horizontal
+            else SeamDirection.RIGHT
+        )
+        if side.side.is_far:
             first, second, shift = sheet, strip, offset
         else:
             first, second, shift = strip, sheet, -offset
-        mine, theirs = MEETING_SIDES[where]
+        mine, theirs = where.sides
         scores, windows = self.matcher.scores_at(
             first.edges[mine].profile,
             second.edges[theirs].profile,
@@ -709,7 +770,7 @@ class ConnectionGrid:
         self, side: BuiltSide, strip: MapFragment
     ) -> tuple[Seam | None, Position | None]:
         """Slide a strip along a built side to where most crossings run on."""
-        mine = strip.edges[OPPOSITE[side.side]].crossings
+        mine = strip.edges[side.side.opposite].crossings
         length = strip.length_of(side.side)
         span = max(end for _, _, end in side.members) - side.start
         least = round(self.settings.min_overlap * min(length, span))
@@ -723,7 +784,7 @@ class ConnectionGrid:
             side.crossings, mine, shift, matched
         )
         return replace(
-            seam, score=score, crossings=matched, kind="strip"
+            seam, score=score, crossings=matched, kind=SeamKind.STRIP
         ), position
 
     def _fits_on(
@@ -737,7 +798,7 @@ class ConnectionGrid:
         least ``min_fit_crossings``. Yield the seams (kind "fit") and
         positions.
         """
-        mine = strip.edges[OPPOSITE[side.side]].crossings
+        mine = strip.edges[side.side.opposite].crossings
         length = strip.length_of(side.side)
         for _, begin, end in side.members:
             other = end - begin
@@ -761,7 +822,9 @@ class ConnectionGrid:
                 bonus = self.matcher.crossing_bonus(matched)
                 score = max(seam.correlation, 0.0) + bonus
                 yield (
-                    replace(seam, score=score, crossings=matched, kind="fit"),
+                    replace(
+                        seam, score=score, crossings=matched, kind=SeamKind.FIT
+                    ),
                     position,
                 )
 
@@ -809,7 +872,7 @@ class ConnectionGrid:
             seam, position = self._attached_seam(
                 sheet, flap, attachment.side, at
             )
-            along = 1 if attachment.side in ("left of", "right of") else 0
+            along = 0 if attachment.side.sheet_side.is_horizontal else 1
             ratio = sheet.size[along] / flap.size[along]
             if (
                 abs(ratio - 1) > self.settings.fit_size
@@ -828,7 +891,11 @@ class ConnectionGrid:
         return used
 
     def _attached_seam(
-        self, sheet: MapFragment, strip: MapFragment, side: str, at: Position
+        self,
+        sheet: MapFragment,
+        strip: MapFragment,
+        side: FlapSide,
+        at: Position,
     ) -> tuple[Seam, Position]:
         """Return the seam of a strip aligned with a sheet, and its position.
 
@@ -839,14 +906,14 @@ class ConnectionGrid:
         width, height = sheet.size
         strip_width, strip_height = strip.size
         sheet_cut, strip_cut = sheet.cut, strip.cut
-        if side in ("left of", "right of"):
-            mine, theirs = ("l", "r") if side == "left of" else ("r", "l")
-            length = height
-            centre = strip_cut.get("t", 0) - sheet_cut.get("t", 0)
-        else:
-            mine, theirs = ("t", "b") if side == "above" else ("b", "t")
+        mine = side.sheet_side
+        theirs = mine.opposite
+        if mine.is_horizontal:
             length = width
-            centre = strip_cut.get("l", 0) - sheet_cut.get("l", 0)
+            centre = strip_cut.get(Side.LEFT, 0) - sheet_cut.get(Side.LEFT, 0)
+        else:
+            length = height
+            centre = strip_cut.get(Side.TOP, 0) - sheet_cut.get(Side.TOP, 0)
         shift, matched = self.matcher.refine_shift(
             sheet.edges[mine].crossings,
             strip.edges[theirs].crossings,
@@ -854,36 +921,49 @@ class ConnectionGrid:
             centre,
         )
         position = {
-            "left of": (
+            FlapSide.LEFT_OF: (
                 left
-                - sheet_cut.get("l", 0)
+                - sheet_cut.get(Side.LEFT, 0)
                 - strip_width
-                - strip_cut.get("r", 0),
+                - strip_cut.get(Side.RIGHT, 0),
                 top + shift,
             ),
-            "right of": (
-                left + width + sheet_cut.get("r", 0) + strip_cut.get("l", 0),
+            FlapSide.RIGHT_OF: (
+                left
+                + width
+                + sheet_cut.get(Side.RIGHT, 0)
+                + strip_cut.get(Side.LEFT, 0),
                 top + shift,
             ),
-            "above": (
+            FlapSide.ABOVE: (
                 left + shift,
                 top
-                - sheet_cut.get("t", 0)
+                - sheet_cut.get(Side.TOP, 0)
                 - strip_height
-                - strip_cut.get("b", 0),
+                - strip_cut.get(Side.BOTTOM, 0),
             ),
-            "below": (
+            FlapSide.BELOW: (
                 left + shift,
-                top + height + sheet_cut.get("b", 0) + strip_cut.get("t", 0),
+                top
+                + height
+                + sheet_cut.get(Side.BOTTOM, 0)
+                + strip_cut.get(Side.TOP, 0),
             ),
         }[side]
-        first, second, where = sheet.key, strip.key, "right"
-        if side in ("above", "below"):
-            where = "below"
-        if side in ("left of", "above"):
+        first, second = sheet.key, strip.key
+        where = (
+            SeamDirection.BELOW if mine.is_horizontal else SeamDirection.RIGHT
+        )
+        if not mine.is_far:  # the strip lies before the sheet
             first, second, shift = second, first, -shift
         seam = Seam(
-            first, second, where, shift, 0.0, crossings=matched, kind="layout"
+            first,
+            second,
+            where,
+            shift,
+            0.0,
+            crossings=matched,
+            kind=SeamKind.LAYOUT,
         )
         return seam, position
 
@@ -901,7 +981,7 @@ class ConnectionGrid:
         disagreement as the residual (rms px); ``bends`` keeps the bends
         for the export.
         """
-        bends: dict[Key, list[tuple[str, float, float]]] = {
+        bends: dict[Key, list[tuple[Side, float, float]]] = {
             key: [] for key in self.placed
         }
         mended = []
@@ -914,7 +994,7 @@ class ConnectionGrid:
                 mended.append(seam)
                 continue
             shift, tilt, residual = found
-            along = 1 if seam.where == "right" else 0
+            along = 1 if seam.where == SeamDirection.RIGHT else 0
             mine, theirs = seam.sides
             start_first = self.placed[seam.first][along]
             start_second = self.placed[seam.second][along]
@@ -950,7 +1030,7 @@ class ConnectionGrid:
         """
         settings = self.settings
         minimum = self.config.matching.min_crossings
-        along = 1 if seam.where == "right" else 0
+        along = 1 if seam.where == SeamDirection.RIGHT else 0
         mine, theirs = seam.sides
         first = (
             self.laid[seam.first].edges[mine].positions
@@ -986,47 +1066,47 @@ class ConnectionGrid:
         residual = float(np.sqrt(np.mean(misses[keep] ** 2)))
         return shift, tilt, residual
 
-    def placement_report(self) -> dict[str, list[int]]:
-        """Count the fragments joined by the image, from metadata or not.
+    def placement_report(self) -> "Placement":
+        """Sort the fragments into joined by the image, from metadata or not.
 
-        A fragment is placed from metadata when only a "layout" seam (a
+        A fragment is placed from metadata when only a layout seam (a
         declared attachment) places it.
         """
         numbers = {fragment.number for fragment in self.fragments}
         by_image = {
             key[0]
             for seam in self.seams
-            if seam.kind != "layout"
+            if seam.kind != SeamKind.LAYOUT
             for key in (seam.first, seam.second)
         }
         by_layout = {
             key[0]
             for seam in self.seams
-            if seam.kind == "layout"
+            if seam.kind == SeamKind.LAYOUT
             for key in (seam.first, seam.second)
         }
         placed = {key[0] for key in self.placed}
         metadata = (by_layout - by_image) & placed
-        return {
-            "by image": sorted(placed - metadata),
-            "from metadata": sorted(metadata),
-            "unplaced": sorted(numbers - placed),
-        }
+        return Placement(
+            by_image=sorted(placed - metadata),
+            from_metadata=sorted(metadata),
+            unplaced=sorted(numbers - placed),
+        )
 
     def check_against(
         self, cells: dict[int, tuple[float, float]]
-    ) -> list[str]:
-        """Say for each seam whether known cells (in sections) agree.
+    ) -> list[SeamCheck]:
+        """Check each seam against known cells (in sections).
 
         The shift along a seam counts too (as a share of the first
         fragment's side): strips and sheets off their section by part of
         it are checked where they lie.
         """
-        verdicts = []
+        checks = []
         for seam in self.seams:
             first, second = seam.first[0], seam.second[0]
             if first not in cells or second not in cells:
-                verdicts.append("not in the layout")
+                checks.append(SeamCheck(Verdict.NOT_IN_LAYOUT))
                 continue
             across = cells[second][0] - cells[first][0]
             down = cells[second][1] - cells[first][1]
@@ -1034,15 +1114,14 @@ class ConnectionGrid:
             if seam.first in self.laid:
                 width, height = self.laid[seam.first].size
                 along = seam.shift / (
-                    height if seam.where == "right" else width
+                    height if seam.where == SeamDirection.RIGHT else width
                 )
-            want = (1, along) if seam.where == "right" else (along, 1)
+            want = (
+                (1, along) if seam.where == SeamDirection.RIGHT else (along, 1)
+            )
             agrees = (
                 abs(across - want[0]) <= 0.25 and abs(down - want[1]) <= 0.25
             )
-            verdicts.append(
-                "agrees"
-                if agrees
-                else f"layout says {across:+.2f}, {down:+.2f}"
-            )
-        return verdicts
+            verdict = Verdict.AGREES if agrees else Verdict.DISAGREES
+            checks.append(SeamCheck(verdict, across, down))
+        return checks

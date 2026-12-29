@@ -18,7 +18,7 @@ from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.export import FragmentSource
 from cadastral_mosaic.fragment import MapFragment, median_frame_width
 from cadastral_mosaic.frame_detection import FrameSummary, detect_files
-from cadastral_mosaic.grid import ConnectionGrid
+from cadastral_mosaic.grid import ConnectionGrid, SeamCheck, Verdict
 from cadastral_mosaic.layouts import Layout
 from cadastral_mosaic.workdir import number
 
@@ -34,7 +34,7 @@ class ArchiveRun:
     scale: float = 1.0  # straightened px per scan px
     fragments: list[MapFragment] = field(default_factory=list)
     grid: ConnectionGrid | None = None
-    verdicts: list[str] = field(default_factory=list)
+    verdicts: list[SeamCheck] = field(default_factory=list)
 
     @property
     def maps(self) -> list[tuple[Path, FrameSummary, np.ndarray]]:
@@ -122,7 +122,9 @@ class ArchivePipeline:
         if run.layout is not None:
             run.verdicts = grid.check_against(run.layout.cells())
         else:
-            run.verdicts = ["no layout"] * len(grid.seams)
+            run.verdicts = [
+                SeamCheck(Verdict.NOT_IN_LAYOUT) for _ in grid.seams
+            ]
         return run
 
     def run(self, name: str) -> ArchiveRun:

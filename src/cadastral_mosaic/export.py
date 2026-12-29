@@ -18,6 +18,7 @@ from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.content import Laid, Placed, VillageArea
 from cadastral_mosaic.fragment import Key, MapFragment
+from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.warping import bend_image, coons_grid, sample_image
 
 
@@ -27,7 +28,7 @@ class FragmentSource:
 
     path: Path
     frame: np.ndarray
-    edges: dict[str, np.ndarray] | None
+    edges: dict[Side, np.ndarray] | None
 
 
 class MapExporter:
@@ -48,7 +49,7 @@ class MapExporter:
         factor: float,
         path: str | Path,
         area: VillageArea | None = None,
-        bends: dict[Key, list[tuple[str, float, float]]] | None = None,
+        bends: dict[Key, list[tuple[Side, float, float]]] | None = None,
     ) -> tuple[int, int]:
         """Save the map, ``factor`` times the mosaic's size, very sharp.
 
@@ -132,8 +133,8 @@ class MapExporter:
         if fragment.turns % 2:
             width, height = height, width  # its size as scanned
         cut = fragment.cut
-        whole_width = width + cut.get("l", 0) + cut.get("r", 0)
-        whole_height = height + cut.get("t", 0) + cut.get("b", 0)
+        whole_width = width + cut.get(Side.LEFT, 0) + cut.get(Side.RIGHT, 0)
+        whole_height = height + cut.get(Side.TOP, 0) + cut.get(Side.BOTTOM, 0)
         target_width = round(whole_width * factor)
         target_height = round(whole_height * factor)
         with Image.open(source.path) as opened:
@@ -143,10 +144,10 @@ class MapExporter:
         )
         colour = sample_image(scan, grid)
         del scan
-        top = round(cut.get("t", 0) * factor)
-        left = round(cut.get("l", 0) * factor)
-        bottom = target_height - round(cut.get("b", 0) * factor)
-        right = target_width - round(cut.get("r", 0) * factor)
+        top = round(cut.get(Side.TOP, 0) * factor)
+        left = round(cut.get(Side.LEFT, 0) * factor)
+        bottom = target_height - round(cut.get(Side.BOTTOM, 0) * factor)
+        right = target_width - round(cut.get(Side.RIGHT, 0) * factor)
         colour = colour[top:bottom, left:right]
         colour = unsharp_mask(
             colour,

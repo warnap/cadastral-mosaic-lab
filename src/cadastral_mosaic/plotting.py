@@ -1,5 +1,7 @@
 """Figures for inspecting each stage: frames, ink, mosaic, boundary."""
 
+from dataclasses import dataclass
+from enum import Enum, auto
 from io import BytesIO
 from pathlib import Path
 
@@ -14,9 +16,55 @@ from scipy import ndimage
 
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.content import Laid, Placed, VillageArea, mosaic_images
-from cadastral_mosaic.frame_detection import FrameDetector, FrameResult
-from cadastral_mosaic.geometry import CORNERS, SIDE_CORNERS, outward_normal
+from cadastral_mosaic.frame_detection import (
+    FrameDetector,
+    FrameResult,
+    FrameStatus,
+)
+from cadastral_mosaic.geometry import (
+    CORNERS,
+    SIDES,
+    Corner,
+    Side,
+    outward_normal,
+)
+from cadastral_mosaic.labels import label
 from cadastral_mosaic.warping import rectify
+
+
+class ImageStyle(Enum):
+    """How an intermediate image is drawn."""
+
+    RGB = auto()  # colour as it is
+    GREY = auto()  # 0 to 1 in grey
+    INK = auto()  # 0 to 1 dark on white, like a mask
+    NEGATIVE = auto()  # 0 to 1 bright on black: faint ink stands out
+
+
+@dataclass(frozen=True)
+class ClassProfiles:
+    """Per bar across a scan: shares of colour, ink and white paper.
+
+    ``tint`` is the mean colour of the coloured pixels of each bar,
+    ``transitions`` how often the first dark pixel seen from the sides
+    falls in it, ``centres`` where the bars lie (px).
+    """
+
+    colour: np.ndarray
+    ink: np.ndarray
+    white: np.ndarray
+    transitions: np.ndarray
+    tint: np.ndarray
+    centres: np.ndarray
+
+    def lanes(self) -> list[tuple[str, np.ndarray, str | np.ndarray]]:
+        """Return the charts to draw: title, values and bar colours."""
+        return [
+            ("colour", self.colour, self.tint),
+            ("ink", self.ink, "0.2"),
+            ("white", self.white, "0.75"),
+            ("transitions", self.transitions, "#0891b2"),
+        ]
 
 
 class FramePlots:
@@ -40,10 +88,11 @@ class FramePlots:
             else [(round(column), round(row)) for column, row in frame]
         )
         cover = " ".join(
-            f"{side}:{value:.2f}" for side, value in result.cover.items()
+            f"{label(side)}:{value:.2f}"
+            for side, value in result.cover.items()
         )
         return (
-            f"{name}: {result.status} {result.reason}"
+            f"{name}: {label(result.status)} {result.reason}"
             f"\nframe {corners}  cover {cover}"
         )
 
@@ -84,14 +133,14 @@ class FramePlots:
             drawn.append(thumbnail.getvalue())
         return drawn, files
 
-    def stages(self, scan: np.ndarray) -> list[tuple[str, np.ndarray, str]]:
+    def stages(
+        self, scan: np.ndarray
+    ) -> list[tuple[str, np.ndarray, ImageStyle]]:
         """Return every stage of the image editing on the working copy.
 
-        Each stage: a title, the image and how to draw it ("rgb", "grey",
-        "ink": 0 to 1 drawn dark on white, like a mask, or "negative":
-        the same bright on black, so that faint ink stands out). The ink
-        is extracted from the working copy here (the analysis uses the
-        scan itself; the stroke width follows the resolution).
+        Each stage: a title, the image and how to draw it. The ink is
+        extracted from the working copy here (the analysis uses the scan
+        itself; the stroke width follows the resolution).
         """
         preparer, inks = self.detector.preparer, self.detector.inks
         rgb, _ = preparer.work_copy(scan)
@@ -114,24 +163,44 @@ class FramePlots:
         drawn[dark] = 0
         drawn[~sheet] = (1, 0, 1)
         return [
-            ("scan (working copy)", rgb, "rgb"),
-            ("1. black background set aside (magenta)", shown, "rgb"),
-            ("2. white balance on the paper colour", balanced, "rgb"),
-            ("3. paper colour everywhere (max filter)", background, "rgb"),
-            ("4. flattened: divided by the paper", flat, "rgb"),
-            ("5. sharpened (unsharp mask)", sharp, "rgb"),
-            ("6. towards black: dark, no hue", dark, "ink"),
-            ("7. classes: colour, ink (black), white", drawn, "rgb"),
-            ("ink a. lightness of the balanced scan", ink.lightness, "grey"),
-            ("ink b. closing: strokes filled in", ink.closing, "grey"),
-            ("ink c. black top-hat: closing - lightness", ink.top_hat, "ink"),
-            ("ink d. own hue: not ink", ink.hued, "ink"),
-            ("ink e. ink layer (top-hat without hue)", ink.ink, "ink"),
-            ("ink f. counted as ink", counted, "ink"),
-            ("negative: towards black", dark, "negative"),
-            ("negative: black top-hat", ink.top_hat, "negative"),
-            ("negative: ink layer", ink.ink, "negative"),
-            ("negative: counted as ink", counted, "negative"),
+            ("scan (working copy)", rgb, ImageStyle.RGB),
+            ("1. black background set aside (magenta)", shown, ImageStyle.RGB),
+            ("2. white balance on the paper colour", balanced, ImageStyle.RGB),
+            (
+                "3. paper colour everywhere (max filter)",
+                background,
+                ImageStyle.RGB,
+            ),
+            ("4. flattened: divided by the paper", flat, ImageStyle.RGB),
+            ("5. sharpened (unsharp mask)", sharp, ImageStyle.RGB),
+            ("6. towards black: dark, no hue", dark, ImageStyle.INK),
+            ("7. classes: colour, ink (black), white", drawn, ImageStyle.RGB),
+            (
+                "ink a. lightness of the balanced scan",
+                ink.lightness,
+                ImageStyle.GREY,
+            ),
+            (
+                "ink b. closing: strokes filled in",
+                ink.closing,
+                ImageStyle.GREY,
+            ),
+            (
+                "ink c. black top-hat: closing - lightness",
+                ink.top_hat,
+                ImageStyle.INK,
+            ),
+            ("ink d. own hue: not ink", ink.hued, ImageStyle.INK),
+            (
+                "ink e. ink layer (top-hat without hue)",
+                ink.ink,
+                ImageStyle.INK,
+            ),
+            ("ink f. counted as ink", counted, ImageStyle.INK),
+            ("negative: towards black", dark, ImageStyle.NEGATIVE),
+            ("negative: black top-hat", ink.top_hat, ImageStyle.NEGATIVE),
+            ("negative: ink layer", ink.ink, ImageStyle.NEGATIVE),
+            ("negative: counted as ink", counted, ImageStyle.NEGATIVE),
         ]
 
     def show_stages(self, scan: np.ndarray, title: str) -> None:
@@ -148,8 +217,8 @@ class FramePlots:
         )
         for axis in axes.flat:
             axis.axis("off")
-        for axis, (name, image, how) in zip(axes.flat, steps, strict=False):
-            draw_image(axis, image, how)
+        for axis, (name, image, style) in zip(axes.flat, steps, strict=False):
+            draw_image(axis, image, style)
             axis.set_title(name, fontsize=10)
         figure.suptitle(title)
         figure.tight_layout()
@@ -222,7 +291,7 @@ class FramePlots:
             local = frame - origin
             cut, (left, top) = window(scan, point, near)
             row[0].imshow(cut)
-            row[0].set_title(f"{name}{inked}")
+            row[0].set_title(f"{label(name)}{inked}")
             cut, _ = window(ink, local[index], near)
             row[1].imshow(cut, cmap="magma", vmin=0, vmax=1)
             row[1].set_title("ink negative")
@@ -238,14 +307,14 @@ class FramePlots:
             for neighbour in ((index - 1) % 4, (index + 1) % 4):
                 side = next(
                     side
-                    for side, pair in SIDE_CORNERS.items()
-                    if set(pair) == {index, neighbour}
+                    for side in SIDES
+                    if set(side.corners) == {index, neighbour}
                 )
                 distance, values = self.corner_profile(
                     lightness, local, index, neighbour, short
                 )
                 row[3].plot(
-                    distance, values, lw=1, label=f"across side {side}"
+                    distance, values, lw=1, label=f"across side {label(side)}"
                 )
             row[3].axvline(0, color="c", lw=1)
             row[3].set_ylim(0, 1.05)
@@ -256,9 +325,7 @@ class FramePlots:
         figure.tight_layout()
         return figure
 
-    def class_profiles(
-        self, result: FrameResult, axis: int
-    ) -> dict[str, np.ndarray]:
+    def class_profiles(self, result: FrameResult, axis: int) -> ClassProfiles:
         """Per bar: shares of colour, ink, white paper; tint; transitions."""
         work = result.work
         sheet, balanced = work.sheet, work.balanced
@@ -270,18 +337,13 @@ class FramePlots:
             return values[:usable].reshape(-1, bar).sum(axis=1)
 
         total = np.maximum(per_bar(sheet.sum(axis=axis)), 1)
-        classes = {
-            "colour": work.classes.colour,
-            "ink": work.classes.ink,
-            "white": work.classes.white,
-        }
-        profiles = {
-            name: per_bar(mask.sum(axis=axis)) / total
-            for name, mask in classes.items()
-        }
+
+        def share(mask: np.ndarray) -> np.ndarray:
+            return per_bar(mask.sum(axis=axis)) / total
+
         colour = work.classes.colour
         count = np.maximum(per_bar(colour.sum(axis=axis)), 1)
-        profiles["tint"] = np.stack(
+        tint = np.stack(
             [
                 per_bar(
                     np.where(colour, balanced[..., channel], 0).sum(axis=axis)
@@ -291,16 +353,23 @@ class FramePlots:
             ],
             axis=1,
         ).clip(0, 1)
-        sides, index = ("lr", 0) if axis == 0 else ("tb", 1)
+        sides, index = (
+            ((Side.LEFT, Side.RIGHT), 0)
+            if axis == 0
+            else ((Side.TOP, Side.BOTTOM), 1)
+        )
         positions = np.concatenate(
             [first_hits(work.dark, side)[:, index] for side in sides]
         )
-        counts = np.bincount(positions, minlength=size)
-        profiles["transitions"] = per_bar(counts) / max(
-            per_bar(counts).max(), 1
+        counts = per_bar(np.bincount(positions, minlength=size))
+        return ClassProfiles(
+            colour=share(colour),
+            ink=share(work.classes.ink),
+            white=share(work.classes.white),
+            transitions=counts / max(counts.max(), 1),
+            tint=tint,
+            centres=np.arange(usable // bar) * bar + bar / 2,
         )
-        profiles["centres"] = np.arange(usable // bar) * bar + bar / 2
-        return profiles
 
     def ink_view(self, axis: Axes, result: FrameResult) -> None:
         """Draw the extracted ink with the frame as the ink check saw it.
@@ -330,7 +399,8 @@ class FramePlots:
             axis.axis("off")
             return
         scale = result.work.scale
-        for side, (first, second) in SIDE_CORNERS.items():
+        for side in SIDES:
+            first, second = side.corners
             found = check.sides.get(side)
             if found is None:
                 colour, style = "c", ":"
@@ -357,7 +427,7 @@ class FramePlots:
                 )
         self._corner_rings(axis, corners, check.corners, 8)
         sides = " ".join(
-            f"{side}:{found.support:.0%}"
+            f"{label(side)}:{found.support:.0%}"
             for side, found in check.sides.items()
         )
         axis.set_title(f"ink  sides {sides}", fontsize=10)
@@ -369,7 +439,7 @@ class FramePlots:
         self,
         axis: Axes,
         corners: np.ndarray,
-        shares: dict[str, float],
+        shares: dict[Corner, float],
         size: int,
     ) -> None:
         """Ring each corner checked: green inked on both arms, orange not."""
@@ -397,23 +467,12 @@ class FramePlots:
         divider = make_axes_locatable(image)
         columns = self.class_profiles(result, 0)
         rows = self.class_profiles(result, 1)
-        lanes = [
-            ("colour", None),
-            ("ink", "0.2"),
-            ("white", "0.75"),
-            ("transitions", "#0891b2"),
-        ]
         bar = self._pixels(self.settings.bar, sheet.shape)
-        for name, colour in reversed(lanes):
+        for name, values, colour in reversed(columns.lanes()):
             above = divider.append_axes(
                 "top", size="9%", pad=0.04, sharex=image
             )
-            above.bar(
-                columns["centres"],
-                columns[name],
-                width=bar,
-                color=columns["tint"] if colour is None else colour,
-            )
+            above.bar(columns.centres, values, width=bar, color=colour)
             above.set_ylim(0, 1)
             above.set_ylabel(name, rotation=0, ha="right", fontsize=8)
             above.tick_params(labelbottom=False, labelleft=False)
@@ -423,16 +482,11 @@ class FramePlots:
                     corners[[1, 2], 0].mean(),
                 ):
                     above.axvline(column, color="c", lw=0.8)
-        for name, colour in lanes:
+        for name, values, colour in rows.lanes():
             beside = divider.append_axes(
                 "right", size="6%", pad=0.04, sharey=image
             )
-            beside.barh(
-                rows["centres"],
-                rows[name],
-                height=bar,
-                color=rows["tint"] if colour is None else colour,
-            )
+            beside.barh(rows.centres, values, height=bar, color=colour)
             beside.set_xlim(0, 1)
             beside.set_title(name, fontsize=8, rotation=90)
             beside.tick_params(labelleft=False, labelbottom=False)
@@ -469,7 +523,8 @@ class FramePlots:
             image.plot(outline[:, 0], outline[:, 1], "r--", lw=1.2)
         if corners is not None:
             sides = result.ink_check.sides if result.ink_check else {}
-            for side, (first, second) in SIDE_CORNERS.items():
+            for side in SIDES:
+                first, second = side.corners
                 found = sides.get(side)
                 good = found is None or self.detector.side_is_inked(found)
                 image.plot(
@@ -550,7 +605,9 @@ class MosaicPlots:
                         (left, top),
                     ]
                 ) - (left_edge, top_edge)
-                outline = "c" if laid[key].status == "ok" else "orange"
+                outline = (
+                    "c" if laid[key].status == FrameStatus.OK else "orange"
+                )
                 axis.plot(box[:, 0], box[:, 1], "-", color=outline, lw=1)
                 turned = f" ({90 * key[1]}°)" if key[1] else ""
                 axis.text(
@@ -630,13 +687,13 @@ class MosaicPlots:
         plt.close(figure)
 
 
-def draw_image(axis: Axes, image: np.ndarray, how: str) -> None:
-    """Draw an image as "rgb", "grey", "ink" (dark on white) or "negative"."""
-    if how == "ink":
+def draw_image(axis: Axes, image: np.ndarray, style: ImageStyle) -> None:
+    """Draw an intermediate image in its style."""
+    if style is ImageStyle.INK:
         axis.imshow(1 - image.astype(np.float32), cmap="gray", vmin=0, vmax=1)
-    elif how == "negative":
+    elif style is ImageStyle.NEGATIVE:
         axis.imshow(image.astype(np.float32), cmap="magma", vmin=0, vmax=1)
-    elif how == "grey":
+    elif style is ImageStyle.GREY:
         axis.imshow(image, cmap="gray", vmin=0, vmax=1)
     else:
         axis.imshow(image)
@@ -651,18 +708,18 @@ def window(
     return image[top : row + half, left : column + half], (left, top)
 
 
-def first_hits(dark: np.ndarray, side: str) -> np.ndarray:
+def first_hits(dark: np.ndarray, side: Side) -> np.ndarray:
     """Return points (x, y) of the first dark pixel of every row or column."""
     view = {
-        "l": dark,
-        "r": dark[:, ::-1],
-        "t": dark.T,
-        "b": dark.T[:, ::-1],
+        Side.LEFT: dark,
+        Side.RIGHT: dark[:, ::-1],
+        Side.TOP: dark.T,
+        Side.BOTTOM: dark.T[:, ::-1],
     }[side]
     lines = np.flatnonzero(view.any(axis=1))
     depth = view.argmax(axis=1)[lines]
-    if side in "rb":
+    if side.is_far:
         depth = view.shape[1] - 1 - depth
-    if side in "lr":
+    if not side.is_horizontal:
         return np.column_stack([depth, lines])
     return np.column_stack([lines, depth])

@@ -24,7 +24,7 @@ flowchart LR
 | Module | Main types | Role |
 | --- | --- | --- |
 | `config` | `Config` and one frozen dataclass per section | Reads `config.yaml`, overrides from another file, rejects unknown keys. |
-| `geometry` | `Line`, side and corner names | Lines (meet, project, fit), outward normals, polygon masks. |
+| `geometry` | `Line`, `Side`, `Corner` | Lines (meet, project, fit), sides and corners with their neighbours, outward normals, polygon masks. |
 | `warping` | functions | Coons-patch straightening of bowed frames, sampling, bending near edges. |
 | `colour` | `ColourClassifier` | White balance; map colour, washes, white paper, red lines. |
 | `scan` | `ScanPreparer` → `WorkCopy` | Working copy, scanner background, paper colour and area, dark pixels. |
@@ -37,6 +37,7 @@ flowchart LR
 | `content` | `MapContent` → `VillageArea` | The map's content on the mosaic; the village boundary closed. |
 | `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
 | `plotting` | `FramePlots`, `MosaicPlots` | All figures; no other module imports matplotlib. |
+| `labels` | `label`, `parse` | Text for enum members, only where values enter or leave. |
 | `layouts` | `Layout` | Layout files: section of each scan, flaps; cells for checking. |
 | `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive. |
 | `workdir` | paths, `unpack` | Local data folder (not in Git). |
@@ -49,11 +50,31 @@ declared first; they are kept and only scored:
 
 ```python
 grid = ConnectionGrid(fragments, config)
-grid.connect(6, 8, "right")  # full sheets: 8 right of 6
-grid.connect(8, 12, "below", offset=1)  # half a section along the seam
-grid.attach(7, sheet=8, side="above")  # a flap, if the ink cannot place it
+grid.connect(6, 8, SeamDirection.RIGHT)  # full sheets: 8 right of 6
+grid.connect(8, 12, SeamDirection.BELOW, offset=1)  # half a section off
+grid.attach(7, sheet=8, side=FlapSide.ABOVE)  # a flap the ink cannot place
 grid.assemble().mend_seams()
 ```
+
+## Named values
+
+Everything that used to be a magic string is an `Enum` with `auto()`
+values: members carry no text and never compare equal to it, so a
+misspelt or stray string cannot slip through. Text exists only at the
+boundary (`labels`): `parse` reads a member from its label where text
+enters (layout files) and `label` writes one where values leave (reports,
+benchmark JSON). A label is the member's name in plain words, e.g.
+`Corner.TOP_LEFT` is "top left" and `FlapSide.LEFT_OF` is "left of".
+
+| Enum | Module | Members | Properties |
+| --- | --- | --- | --- |
+| `Side` | `geometry` | top, right, bottom, left | `opposite`, `outward`, `corners`, `is_horizontal`, `is_far` |
+| `Corner` | `geometry` | top left, top right, bottom right, bottom left | `sides` |
+| `FrameStatus` | `frame_detection` | ok, ambiguous, no frame, error | |
+| `SideSource` | `frame_detection` | line, edge, ink | |
+| `SeamDirection` | `matching` | right, below | `sides`, `along` |
+| `SeamKind` | `matching` | grid, strip, fit, layout | |
+| `FlapSide` | `grid` | left of, right of, above, below | `sheet_side` |
 
 ## Conventions
 

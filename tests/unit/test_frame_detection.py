@@ -8,7 +8,13 @@ import pytest
 from PIL import Image, ImageDraw
 
 from cadastral_mosaic.config import DEFAULT
-from cadastral_mosaic.frame_detection import FrameDetector, FrameResult
+from cadastral_mosaic.frame_detection import (
+    FrameDetector,
+    FrameResult,
+    FrameStatus,
+    SideSource,
+)
+from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.ink_extraction import InkExtractor
 from cadastral_mosaic.plotting import FramePlots
 from cadastral_mosaic.scan import ScanPreparer
@@ -139,36 +145,36 @@ def corner_error(result: FrameResult, expected: np.ndarray) -> float:
 def test_an_upright_frame_is_found():
     image, frame = synthetic_scan()
     result = detect(image)
-    assert result.status == "ok"
+    assert result.status == FrameStatus.OK
     assert corner_error(result, frame) < 6
 
 
 def test_a_frame_rotated_beyond_two_degrees_is_found():
     image, frame = synthetic_scan(angle=6)
     result = detect(image)
-    assert result.status == "ok"
+    assert result.status == FrameStatus.OK
     assert corner_error(result, frame) < 8
 
 
 def test_each_side_keeps_its_own_direction_under_perspective():
     image, frame = synthetic_scan(perspective=0.06)
     result = detect(image)
-    assert result.status == "ok"
+    assert result.status == FrameStatus.OK
     assert corner_error(result, frame) < 8
 
 
 def test_lettering_outside_the_frame_does_not_move_it():
     image, frame = synthetic_scan(lettering=True)
     result = detect(image)
-    assert result.status == "ok"
+    assert result.status == FrameStatus.OK
     assert corner_error(result, frame) < 6
 
 
 def test_a_flap_without_a_top_line_is_only_a_proposal():
     image, frame = synthetic_scan(missing="t")
     result = detect(image)
-    assert result.status == "ambiguous"
-    assert result.how["t"] == "edge"
+    assert result.status == FrameStatus.AMBIGUOUS
+    assert result.how[Side.TOP] == SideSource.EDGE
     assert result.confidence == 0
     assert result.line_confidence > 0.5
     bottom = np.asarray(result.frame)[2:]
@@ -178,7 +184,7 @@ def test_a_flap_without_a_top_line_is_only_a_proposal():
 def test_a_narrow_strip_uses_lengths_of_its_own_size():
     image, frame = synthetic_scan(width=1800, height=420)
     result = detect(image)
-    assert result.status == "ok"
+    assert result.status == FrameStatus.OK
     assert corner_error(result, frame) < 6
 
 
@@ -187,7 +193,7 @@ def test_a_rejected_frame_is_never_cut_out():
     image[60:840, 60:1140] = PAPER
     image[300:303, 200:400] = INK  # a short stroke, no frame
     result = detect(image)
-    assert result.status == "no_frame"
+    assert result.status == FrameStatus.NO_FRAME
     assert result.frame is None
     assert not result.shown[450, 600] or result.kept.sum() == 0
 
@@ -207,15 +213,15 @@ def test_old_paper_on_black_is_not_a_white_page():
 def test_a_side_with_a_long_stretch_without_ink_is_reported():
     image, _ = synthetic_scan(top_gap=0.35)
     result = detect(image)
-    assert result.status == "ambiguous"
-    assert "side t" in result.reason
-    assert result.ink_check.sides["t"].gap > DEFAULT.frame.max_ink_gap
+    assert result.status == FrameStatus.AMBIGUOUS
+    assert "side top" in result.reason
+    assert result.ink_check.sides[Side.TOP].gap > DEFAULT.frame.max_ink_gap
 
 
 def test_corners_where_the_lines_do_not_meet_are_reported():
     image, _ = synthetic_scan(open_corners=60)
     result = detect(image)
-    assert result.status == "ambiguous"
+    assert result.status == FrameStatus.AMBIGUOUS
     assert "corner" in result.reason
     assert max(result.ink_check.corners.values()) < (
         DEFAULT.frame.min_corner_ink
@@ -233,14 +239,14 @@ def test_a_well_drawn_frame_passes_the_ink_check():
 def test_a_side_hough_misses_is_found_in_the_ink():
     image, frame = synthetic_scan(dashed_top=True)
     result = detect(image)
-    assert result.how["t"] == "ink"
-    assert result.status == "ok"
+    assert result.how[Side.TOP] == SideSource.INK
+    assert result.status == FrameStatus.OK
     assert corner_error(result, frame) < 6
 
 
 def test_a_flap_side_without_ink_stays_on_the_edge():
     image, _ = synthetic_scan(missing="t")
-    assert detect(image).how["t"] == "edge"
+    assert detect(image).how[Side.TOP] == SideSource.EDGE
 
 
 def test_every_stage_is_drawn_at_the_working_size():
@@ -269,7 +275,7 @@ def test_the_frame_line_is_the_dip_across_a_side_at_a_corner():
 def test_a_bowed_side_is_followed_along_its_length():
     image, frame = synthetic_scan(bow=10)
     result = detect(image)
-    top = np.asarray(result.edges["t"])
+    top = np.asarray(result.edges[Side.TOP])
     middle = top[len(top) // 2]
     assert abs(middle[1] - (frame[0][1] + 10)) < 2  # sags 10 px
     assert abs(top[0][1] - frame[0][1]) < 3  # the corners stay put

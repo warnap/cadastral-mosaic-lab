@@ -7,7 +7,7 @@ from cadastral_mosaic.benchmark import (
     totals,
     why_unplaced,
 )
-from cadastral_mosaic.frame_detection import FrameSummary
+from cadastral_mosaic.frame_detection import FrameStatus, FrameSummary
 from cadastral_mosaic.layouts import Layout
 
 FRAME = np.array([(10.0, 10.0), (110.0, 10.0), (110.0, 90.0), (10.0, 90.0)])
@@ -31,7 +31,7 @@ def test_corner_error_is_the_worst_corner() -> None:
     found = FRAME + np.array([(0, 0), (3, 4), (0, 0), (0, 0)])
     summaries = {
         1: FrameSummary("scan 1", frame=found),
-        2: FrameSummary("scan 2", status="no_frame"),
+        2: FrameSummary("scan 2", status=FrameStatus.NO_FRAME),
     }
     errors = corner_errors({1: FRAME, 2: FRAME, 3: FRAME}, summaries)
     assert errors == {1: 5.0, 2: None, 3: None}
@@ -39,7 +39,7 @@ def test_corner_error_is_the_worst_corner() -> None:
 
 def test_an_unplaced_scan_says_why() -> None:
     assert "no frame" in why_unplaced(
-        FrameSummary("scan 7", status="no_frame", reason="no lines")
+        FrameSummary("scan 7", status=FrameStatus.NO_FRAME, reason="no lines")
     )
     assert why_unplaced(None) == "not in the archive"
 
@@ -50,7 +50,7 @@ def test_scores_add_up_over_archives() -> None:
             "A",
             "a",
             10,
-            {"ok": 2},
+            {FrameStatus.OK: 2},
             2,
             2,
             1,
@@ -62,7 +62,7 @@ def test_scores_add_up_over_archives() -> None:
             "B",
             "b",
             20,
-            {"ambiguous": 1},
+            {FrameStatus.AMBIGUOUS: 1},
             3,
             2,
             2,
@@ -77,4 +77,5 @@ def test_scores_add_up_over_archives() -> None:
     assert summed["neighbour pairs"] == "2/3"
     assert summed["seams agreeing"] == "2/3"
     assert summed["reference frames (measured/undetected)"] == "1/1"
+    assert summed["frames"] == {"ok": 2, "ambiguous": 1}
     assert "B" in table(scores)

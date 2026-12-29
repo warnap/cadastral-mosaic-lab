@@ -12,15 +12,41 @@ is scored by how far its matches exceed chance.
 """
 
 from dataclasses import dataclass
+from enum import Enum, auto
 
 import numpy as np
 
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.fragment import Key, MapFragment
+from cadastral_mosaic.geometry import Side
 
-# A seam where ``second`` lies right of ``first`` (or below it): the
-# sides that meet.
-MEETING_SIDES = {"right": ("r", "l"), "below": ("b", "t")}
+
+class SeamDirection(Enum):
+    """Where the second fragment of a seam lies from the first."""
+
+    RIGHT = auto()
+    BELOW = auto()
+
+    @property
+    def sides(self) -> tuple[Side, Side]:
+        """Return the sides of the first and second fragment that meet."""
+        if self == SeamDirection.RIGHT:
+            return Side.RIGHT, Side.LEFT
+        return Side.BOTTOM, Side.TOP
+
+    @property
+    def along(self) -> int:
+        """Return the axis (0: x, 1: y) the seam runs along."""
+        return 1 if self == SeamDirection.RIGHT else 0
+
+
+class SeamKind(Enum):
+    """What placed the second fragment of a seam."""
+
+    GRID = auto()  # full sheets on the grid of sections
+    STRIP = auto()  # a strip whose crossings match beyond chance
+    FIT = auto()  # a strip fitted flush with an edge (to be checked)
+    LAYOUT = auto()  # an attached flap, where declared (to be checked)
 
 
 @dataclass(frozen=True)
@@ -29,13 +55,13 @@ class Seam:
 
     first: Key
     second: Key
-    where: str  # "right" or "below"
+    where: SeamDirection
     shift: int  # px ``second`` is moved along the seam from first's start
     score: float  # correlation of the windows plus the crossings' bonus
     correlation: float = -1.0  # mean over windows with ink (-1: blank)
     crossings: int = 0  # lines crossing the seam matched on both sides
     windows: int = 0  # windows with ink on both sides
-    kind: str = "grid"  # "grid", "strip", "fit" or "layout" (to check)
+    kind: SeamKind = SeamKind.GRID
     residual: float = 0.0  # px the content still disagrees by (rms)
     offset: int = 0  # full sheets: second off first's row or column by
     # half sections
@@ -43,9 +69,9 @@ class Seam:
     declared: bool = False  # declared by hand (ConnectionGrid.connect)
 
     @property
-    def sides(self) -> tuple[str, str]:
+    def sides(self) -> tuple[Side, Side]:
         """Return the sides of ``first`` and ``second`` that meet."""
-        return MEETING_SIDES[self.where]
+        return self.where.sides
 
 
 def split_crossings(
@@ -326,7 +352,7 @@ class EdgeMatcher:
         self,
         first: MapFragment,
         second: MapFragment,
-        where: str,
+        where: SeamDirection,
         offset: int = 0,
     ) -> Seam:
         """Score full sheet ``second`` meeting ``first`` on its right or below.
@@ -338,7 +364,7 @@ class EdgeMatcher:
         searched only close to none, so positions suffice; directions are
         left to strips sliding along.
         """
-        mine, theirs = MEETING_SIDES[where]
+        mine, theirs = where.sides
         first_edge, second_edge = first.edges[mine], second.edges[theirs]
         centre = round(offset * first_edge.profile.size / 2)
         _, correlation, windows = self.match(

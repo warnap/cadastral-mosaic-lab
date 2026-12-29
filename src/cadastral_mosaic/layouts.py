@@ -18,7 +18,8 @@ import numpy as np
 import yaml
 
 from cadastral_mosaic import workdir
-from cadastral_mosaic.grid import ConnectionGrid
+from cadastral_mosaic.grid import ConnectionGrid, FlapSide
+from cadastral_mosaic.labels import parse
 
 GRID_ORIGIN = (-110, 98)  # section cell of the grid's (0, 0)
 SUFFIXES = (".json", ".yaml", ".yml")
@@ -141,6 +142,6 @@ class Layout:
             grid.attach(
                 flap["scan"],
                 labels[flap["flap_of"]],
-                flap["side"],
+                parse(FlapSide, flap["side"]),
                 flap.get("turns", 0),
             )

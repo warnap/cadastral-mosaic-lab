@@ -14,6 +14,12 @@
 - Map fragments are `MapFragment` objects with their four `FragmentEdge`s;
   the layout is a `ConnectionGrid`.
 - Layout files moved out of the package into the local `workdir/layouts/`.
+- Sides, corners, frame statuses, side sources, seam directions, seam
+  kinds and flap sides are enums with `auto()` values instead of bare
+  strings, and seam checks against the layout are `SeamCheck`s with a
+  `Verdict`. Text exists only at the boundary: labels in reports and
+  JSON (now "top" instead of "t", "side top inked" in frame reasons) and
+  parsed from layout files, which are unchanged.
 - `pipeline.ArchivePipeline` runs the stages for one archive; the archive
   notebook and the benchmark use it.
 - `validate_mosaics` became `benchmark`: it scores every archive against

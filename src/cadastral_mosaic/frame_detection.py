@@ -23,6 +23,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import Any
 
 import numpy as np
@@ -31,13 +32,11 @@ from scipy import ndimage
 
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.geometry import (
-    CORNER_SIDES,
     CORNERS,
-    OPPOSITE,
-    OUTWARD,
-    SIDE_CORNERS,
     SIDES,
+    Corner,
     Line,
+    Side,
     corners_of,
     normal_of,
     offsets_across,
@@ -46,8 +45,26 @@ from cadastral_mosaic.geometry import (
     polygon_mask,
 )
 from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.labels import label
 from cadastral_mosaic.line_detection import LineCandidate, LineDetector
 from cadastral_mosaic.scan import ScanPreparer, WorkCopy
+
+
+class FrameStatus(Enum):
+    """How sure a scan's frame is."""
+
+    OK = auto()  # four sides, all inked
+    AMBIGUOUS = auto()  # found, but something is to be checked by eye
+    NO_FRAME = auto()  # no frame (or only a rejected proposal)
+    ERROR = auto()  # the scan could not be analysed (e.g. a white page)
+
+
+class SideSource(Enum):
+    """Where a frame side was found."""
+
+    LINE = auto()  # a line of the ink (Hough, refined on the scan)
+    EDGE = auto()  # no line: along the sheet's edge
+    INK = auto()  # along the sheet's edge, found in the extracted ink
 
 
 @dataclass(frozen=True)
@@ -62,9 +79,9 @@ class SideInk:
 class InkCheck:
     """The frame checked against the extracted ink."""
 
-    sides: dict[str, SideInk]
-    corners: dict[str, float]  # share of ink on the weaker arm
-    outer: dict[str, float | None]  # distance to an inked line beyond
+    sides: dict[Side, SideInk]
+    corners: dict[Corner, float]  # share of ink on the weaker arm
+    outer: dict[Side, float | None]  # distance to an inked line beyond
     problems: list[str]
 
 
@@ -72,14 +89,14 @@ class InkCheck:
 class WorkFrame:
     """The frame as found on the working copy (working copy px)."""
 
-    status: str
+    status: FrameStatus
     reason: str
-    lines: dict[str, list[LineCandidate]]
+    lines: dict[Side, list[LineCandidate]]
     segments: np.ndarray
-    how: dict[str, str]  # per side: "line", "edge" (or later "ink")
-    cover: dict[str, float]
-    sides: dict[str, Line] = field(default_factory=dict)
-    stretch: dict[str, tuple[float, float]] = field(default_factory=dict)
+    how: dict[Side, SideSource]
+    cover: dict[Side, float]
+    sides: dict[Side, Line] = field(default_factory=dict)
+    stretch: dict[Side, tuple[float, float]] = field(default_factory=dict)
     corners: np.ndarray | None = None
     proposal: np.ndarray | None = None  # a rejected quadrilateral
     confidence: float | None = None  # weakest side; edge sides count 0
@@ -94,10 +111,10 @@ class FrameResult:
     working copy px (for the views).
     """
 
-    status: str
+    status: FrameStatus
     reason: str
-    how: dict[str, str]
-    cover: dict[str, float]
+    how: dict[Side, SideSource]
+    cover: dict[Side, float]
     confidence: float | None
     line_confidence: float | None
     work: WorkCopy
@@ -106,10 +123,10 @@ class FrameResult:
     shown: np.ndarray  # what the views show of the sheet
     kept: np.ndarray  # map colour outside the frame that is kept
     frame: np.ndarray | None = None
-    edges: dict[str, np.ndarray] | None = None
+    edges: dict[Side, np.ndarray] | None = None
     corners: np.ndarray | None = None
     ink_check: InkCheck | None = None
-    moved: dict[str, float] = field(default_factory=dict)
+    moved: dict[Side, float] = field(default_factory=dict)
     holds_map: bool = False
 
     @property
@@ -119,7 +136,7 @@ class FrameResult:
 
     def add_reason(self, note: str) -> None:
         """Make the result ambiguous for one more reason."""
-        self.status = "ambiguous"
+        self.status = FrameStatus.AMBIGUOUS
         self.reason = "; ".join(
             entry for entry in (self.reason, note) if entry
         )
@@ -144,13 +161,13 @@ class FrameSummary:
     """One scan's frame in brief, with figures drawn for it."""
 
     name: str
-    status: str = "error"
+    status: FrameStatus = FrameStatus.ERROR
     reason: str = ""
     confidence: float | None = None
     frame: np.ndarray | None = None
-    edges: dict[str, np.ndarray] | None = None
+    edges: dict[Side, np.ndarray] | None = None
     paper: np.ndarray | None = None
-    cover: dict[str, float] = field(default_factory=dict)
+    cover: dict[Side, float] = field(default_factory=dict)
     holds_map: bool = False
     error: str | None = None
     figures: list[bytes] = field(default_factory=list)
@@ -204,7 +221,7 @@ class FrameDetector:
             kept=np.zeros_like(work.sheet),
             corners=found.corners,
         )
-        if found.status == "no_frame":
+        if found.status == FrameStatus.NO_FRAME:
             return result
         scale = work.scale
         darkness = self.inks.darkness(scan, work.paper)
@@ -213,15 +230,17 @@ class FrameDetector:
             ink, darkness, lines, result.how, work.inner, scale
         )
         for side, share in from_ink.items():
-            result.how[side] = "ink"
+            result.how[side] = SideSource.INK
             result.cover[side] = share
         if from_ink:
             weak = [
                 side for side in SIDES if result.cover[side] < self.min_cover
             ]
-            result.status = "ambiguous" if weak else "ok"
+            result.status = FrameStatus.AMBIGUOUS if weak else FrameStatus.OK
             result.reason = (
-                f"weak or missing: {' '.join(weak)}" if weak else ""
+                f"weak or missing: {' '.join(label(side) for side in weak)}"
+                if weak
+                else ""
             )
             result.confidence = min(result.cover.values())
         result.moved = self.take_outer_lines(
@@ -267,11 +286,15 @@ class FrameDetector:
         grouped = self.lines.group(segments, sheet)
         chosen, cover = self.lines.choose(grouped)
         how = {
-            side: "line" if chosen[side] is not None else "edge"
+            side: SideSource.LINE
+            if chosen[side] is not None
+            else SideSource.EDGE
             for side in SIDES
         }
-        found = WorkFrame("no_frame", "", grouped, segments, how, cover)
-        sides: dict[str, Line] = {}
+        found = WorkFrame(
+            FrameStatus.NO_FRAME, "", grouped, segments, how, cover
+        )
+        sides: dict[Side, Line] = {}
         for side, candidate in chosen.items():
             if candidate is not None:
                 fitted = self.lines.fit(candidate.segments)
@@ -280,9 +303,11 @@ class FrameDetector:
                 )
         for side in SIDES:
             if side not in sides:
-                other = sides.get(OPPOSITE[side])
+                other = sides.get(side.opposite)
                 if other is None:
-                    found.reason = f"no lines on {side} and its opposite side"
+                    found.reason = (
+                        f"no lines on {label(side)} and its opposite side"
+                    )
                     return found
                 sides[side] = self.edge_line(sheet, side, other.direction)
         found.sides = sides
@@ -301,23 +326,27 @@ class FrameDetector:
             found.proposal = corners
             return found
         weak = [side for side in SIDES if cover[side] < self.min_cover]
-        found.status = "ambiguous" if weak else "ok"
-        found.reason = f"weak or missing: {' '.join(weak)}" if weak else ""
+        found.status = FrameStatus.AMBIGUOUS if weak else FrameStatus.OK
+        found.reason = (
+            f"weak or missing: {' '.join(label(side) for side in weak)}"
+            if weak
+            else ""
+        )
         found.corners = corners
         found.confidence = min(cover.values())
         found.line_confidence = min(
-            cover[side] for side in SIDES if how[side] == "line"
+            cover[side] for side in SIDES if how[side] == SideSource.LINE
         )
         return found
 
     def edge_line(
-        self, sheet: np.ndarray, side: str, direction: np.ndarray
+        self, sheet: np.ndarray, side: Side, direction: np.ndarray
     ) -> Line:
         """Return a line along the sheet's edge on one side, in a direction."""
         rows, columns = np.nonzero(sheet[::4, ::4])
         points = np.column_stack([columns, rows]) * 4.0
         normal = normal_of(direction)
-        if normal @ np.array(OUTWARD[side]) < 0:
+        if normal @ np.array(side.outward) < 0:
             normal = -normal
         reach = np.percentile(points @ normal, 99.5) - pixels(
             self.edge, sheet.shape
@@ -365,7 +394,7 @@ class FrameDetector:
 
     def at_full_resolution(
         self, darkness: np.ndarray, found: WorkFrame, scale: float
-    ) -> dict[str, Line]:
+    ) -> dict[Side, Line]:
         """Return the four lines in scan px, found lines fitted again.
 
         Sides along the sheet's edge are only scaled.
@@ -376,7 +405,7 @@ class FrameDetector:
                 np.asarray(line.point) / scale,
                 np.asarray(line.direction, dtype=float),
             )
-            if found.how[side] == "line":
+            if found.how[side] == SideSource.LINE:
                 start, stop = (value / scale for value in found.stretch[side])
                 line = self.lines.refine_on_scan(darkness, line, start, stop)
             lines[side] = line
@@ -421,11 +450,11 @@ class FrameDetector:
         self,
         ink: np.ndarray,
         darkness: np.ndarray,
-        lines: dict[str, Line],
-        how: dict[str, str],
+        lines: dict[Side, Line],
+        how: dict[Side, SideSource],
         inner: np.ndarray,
         scale: float,
-    ) -> dict[str, float]:
+    ) -> dict[Side, float]:
         """Look for the frame line of each side along the sheet's edge.
 
         From the sheet's edge inwards (up to ``missing_reach`` of the
@@ -439,14 +468,15 @@ class FrameDetector:
             return {}
         band, _ = self._bands(ink)
         found = {}
-        for side, (first, second) in SIDE_CORNERS.items():
-            if how[side] != "edge":
+        for side in SIDES:
+            first, second = side.corners
+            if how[side] != SideSource.EDGE:
                 continue
             start, stop = corners[first], corners[second]
             length = float(np.linalg.norm(stop - start))
             direction = (stop - start) / length
             inwards = -outward_normal(corners, side)
-            far = lines[OPPOSITE[side]].point
+            far = lines[side.opposite].point
             width = abs((far - start) @ inwards)
             steps = np.arange(
                 0.1 * length, 0.9 * length, self.config.outer_step
@@ -471,7 +501,7 @@ class FrameDetector:
         self,
         ink: np.ndarray,
         frame: np.ndarray,
-        side: str,
+        side: Side,
         band: float,
         inner: np.ndarray,
         scale: float,
@@ -484,7 +514,7 @@ class FrameDetector:
         length means the frame may lie further out (an inner line taken
         for the frame, or a second line such as a signature rule).
         """
-        first, second = SIDE_CORNERS[side]
+        first, second = side.corners
         start, stop = frame[first], frame[second]
         length = float(np.linalg.norm(stop - start))
         direction = (stop - start) / length
@@ -507,11 +537,11 @@ class FrameDetector:
         self,
         ink: np.ndarray,
         darkness: np.ndarray,
-        lines: dict[str, Line],
-        how: dict[str, str],
+        lines: dict[Side, Line],
+        how: dict[Side, SideSource],
         inner: np.ndarray,
         scale: float,
-    ) -> dict[str, float]:
+    ) -> dict[Side, float]:
         """Move sides out to the inked lines the frame runs on to; in place.
 
         A parallel inked line beyond a side (outer_line) becomes the side
@@ -524,13 +554,14 @@ class FrameDetector:
         """
         band, corner_band = self._bands(ink)
         enough = self.config.min_side_ink
-        moved: dict[str, float] = {}
+        moved: dict[Side, float] = {}
         for _ in range(self.config.outer_rounds):
             frame = corners_of(lines)
             if frame is None:
                 break
-            for side, (first, second) in SIDE_CORNERS.items():
-                if how[side] == "edge":
+            for side in SIDES:
+                first, second = side.corners
+                if how[side] == SideSource.EDGE:
                     continue
                 distance = self.outer_line(
                     ink, frame, side, band, inner, scale
@@ -573,8 +604,11 @@ class FrameDetector:
         return moved
 
     def sample_sides(
-        self, darkness: np.ndarray, frame: np.ndarray, how: dict[str, str]
-    ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        self,
+        darkness: np.ndarray,
+        frame: np.ndarray,
+        how: dict[Side, SideSource],
+    ) -> tuple[np.ndarray, dict[Side, np.ndarray]]:
         """Measure how each frame side runs on the scan.
 
         Old paper bows: a side is not quite straight. Every
@@ -588,29 +622,31 @@ class FrameDetector:
         reach = self.full_reach * min(darkness.shape)
         count = max(2, round(1 / self.config.sample_step))
         curves = {}
-        for side, (first, second) in SIDE_CORNERS.items():
+        for side in SIDES:
+            first, second = side.corners
             start, stop = frame[first], frame[second]
             length = max(float(np.linalg.norm(stop - start)), 1.0)
             direction = (stop - start) / length
             normal = normal_of(direction)
             bow = np.zeros(self.config.bow_degree + 1)
-            if how[side] != "edge":
+            if how[side] != SideSource.EDGE:
                 bow = self.bow(darkness, start, direction, length, count)
             curves[side] = (start, direction, normal, length, bow)
 
-        def point(side: str, along: float) -> np.ndarray:
+        def point(side: Side, along: float) -> np.ndarray:
             start, direction, normal, length, bow = curves[side]
             offset = np.polyval(bow, along / length)
             return start + along * direction + offset * normal
 
-        def tangent(side: str, along: float) -> np.ndarray:
+        def tangent(side: Side, along: float) -> np.ndarray:
             _, direction, normal, length, bow = curves[side]
             slope = np.polyval(np.polyder(bow), along / length) / length
             turned = direction + slope * normal
             return turned / np.linalg.norm(turned)
 
         corners = np.array(frame, dtype=float)
-        neighbours = (("l", "t"), ("t", "r"), ("r", "b"), ("b", "l"))
+        # Corner i is where the side before it ends and the next begins.
+        neighbours = [(SIDES[index - 1], SIDES[index]) for index in range(4)]
         for index, (before, after) in enumerate(neighbours):
             end = curves[before][3]
             met = Line(point(before, end), tangent(before, end)).meet(
@@ -624,7 +660,8 @@ class FrameDetector:
             ):
                 corners[index] = met
         sides = {}
-        for side, (first, second) in SIDE_CORNERS.items():
+        for side in SIDES:
+            first, second = side.corners
             start, direction, _, _, _ = curves[side]
             begin = (corners[first] - start) @ direction
             end = (corners[second] - start) @ direction
@@ -698,7 +735,7 @@ class FrameDetector:
         self,
         ink: np.ndarray,
         frame: np.ndarray,
-        how: dict[str, str],
+        how: dict[Side, SideSource],
         inner: np.ndarray,
         scale: float,
     ) -> InkCheck:
@@ -713,9 +750,10 @@ class FrameDetector:
         """
         band, corner_band = self._bands(ink)
         arm = self.config.ink_arm * max(ink.shape)
-        sides: dict[str, SideInk] = {}
-        for side, (first, second) in SIDE_CORNERS.items():
-            if how[side] == "edge":
+        sides: dict[Side, SideInk] = {}
+        for side in SIDES:
+            first, second = side.corners
+            if how[side] == SideSource.EDGE:
                 continue
             inked = self.inks.inked_along(
                 ink, frame[first], frame[second], band
@@ -725,9 +763,9 @@ class FrameDetector:
                 support=float(inked.mean()) if inked.size else 0.0,
                 gap=float(gaps.max() / max(inked.size, 1)),
             )
-        corners: dict[str, float] = {}
+        corners: dict[Corner, float] = {}
         for index, name in enumerate(CORNERS):
-            if any(how[side] == "edge" for side in CORNER_SIDES[name]):
+            if any(how[side] == SideSource.EDGE for side in name.sides):
                 continue
             point = frame[index]
             shares = []
@@ -747,17 +785,17 @@ class FrameDetector:
         }
         problems = (
             [
-                f"side {side} inked {check.support:.0%}"
+                f"side {label(side)} inked {check.support:.0%}"
                 for side, check in sides.items()
                 if not self.side_is_inked(check)
             ]
             + [
-                f"corner {name} inked {share:.0%}"
+                f"corner {label(name)} inked {share:.0%}"
                 for name, share in corners.items()
                 if share < self.config.min_corner_ink
             ]
             + [
-                f"outer line {distance:.0f} px beyond side {side}"
+                f"outer line {distance:.0f} px beyond side {label(side)}"
                 for side, distance in outer.items()
                 if distance is not None
             ]
