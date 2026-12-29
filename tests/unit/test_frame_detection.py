@@ -1,0 +1,276 @@
+"""Frame detection on synthetic scans."""
+
+import itertools
+import math
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw
+
+from cadastral_mosaic.config import DEFAULT
+from cadastral_mosaic.frame_detection import FrameDetector, FrameResult
+from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.plotting import FramePlots
+from cadastral_mosaic.scan import ScanPreparer
+
+PAPER = (205, 195, 172)
+INK = (60, 60, 60)
+GREEN = (150, 200, 160)
+
+
+def place(points, angle=0.0, centre=(0.0, 0.0), perspective=0.0):
+    """Rotate points about a centre; perspective narrows the top."""
+    centre_x, centre_y = centre
+    radians = math.radians(angle)
+    placed = []
+    for column, row in points:
+        if perspective:
+            share = 1 - perspective * (1 - (row - centre_y) / centre_y) / 2
+            column = centre_x + (column - centre_x) * share
+        across, down = column - centre_x, row - centre_y
+        placed.append(
+            (
+                centre_x
+                + across * math.cos(radians)
+                - down * math.sin(radians),
+                centre_y
+                + across * math.sin(radians)
+                + down * math.cos(radians),
+            )
+        )
+    return placed
+
+
+def synthetic_scan(
+    width=1600,
+    height=1200,
+    angle=0.0,
+    perspective=0.0,
+    missing="",
+    lettering=False,
+    top_gap=0.0,
+    open_corners=0.0,
+    dashed_top=False,
+    bow=0.0,
+):
+    """Black scanner background, paper, a drawn frame with a green field.
+
+    Return the image and the frame's corners (clockwise from top left).
+    """
+    image = Image.new("RGB", (width, height), (10, 10, 10))
+    draw = ImageDraw.Draw(image)
+    centre = (width / 2, height / 2)
+    margin_x, margin_y = width * 0.06, height * 0.06
+    frame_x, frame_y = width * 0.12, height * 0.12
+    sheet = [
+        (margin_x, margin_y),
+        (width - margin_x, margin_y),
+        (width - margin_x, height - margin_y),
+        (margin_x, height - margin_y),
+    ]
+    frame = [
+        (frame_x, frame_y),
+        (width - frame_x, frame_y),
+        (width - frame_x, height - frame_y),
+        (frame_x, height - frame_y),
+    ]
+    if "t" in missing:  # a flap: its map runs to the paper's edge
+        frame[0], frame[1] = (frame_x, margin_y), (width - frame_x, margin_y)
+    sheet = place(sheet, angle, centre, perspective)
+    frame = place(frame, angle, centre, perspective)
+    draw.polygon(sheet, fill=PAPER)
+    field = [(0.3, 0.35), (0.7, 0.3), (0.65, 0.7), (0.35, 0.65)]
+    field = [(width * across, height * down) for across, down in field]
+    draw.polygon(place(field, angle, centre, perspective), fill=GREEN)
+    sides = {"t": (0, 1), "r": (1, 2), "b": (2, 3), "l": (3, 0)}
+    for side, (first, second) in sides.items():
+        if side in missing:
+            continue
+        start, stop = np.array(frame[first]), np.array(frame[second])
+        length = np.linalg.norm(stop - start)
+        step = (stop - start) / length
+        start = start + open_corners * step
+        stop = stop - open_corners * step
+        if side == "t" and top_gap:  # a stretch without ink in the middle
+            middle = (start + stop) / 2
+            half = top_gap * length / 2
+            pieces = [
+                (start, middle - half * step),
+                (middle + half * step, stop),
+            ]
+        elif side == "t" and dashed_top:  # dashes too short for Hough
+            pieces = [
+                (start + along * step, start + min(along + 30, length) * step)
+                for along in np.arange(0, length, 40)
+            ]
+        elif side == "t" and bow:  # old paper: the top sags in the middle
+            shares = np.linspace(0, 1, 60)
+            curve = start + shares[:, None] * (stop - start)
+            curve[:, 1] += bow * 4 * shares * (1 - shares)
+            pieces = list(itertools.pairwise(curve))
+        else:
+            pieces = [(start, stop)]
+        for piece_start, piece_stop in pieces:
+            draw.line(
+                [tuple(piece_start), tuple(piece_stop)], fill=INK, width=3
+            )
+    if lettering:  # short words just outside the top of the frame
+        for word_index in range(6):
+            left = frame_x + 60 + word_index * (width - 2 * frame_x) / 7
+            draw.rectangle(
+                [(left, frame_y - 28), (left + 90, frame_y - 10)], fill=INK
+            )
+    noise = np.random.default_rng(0).integers(-4, 5, (height, width, 3))
+    pixels = np.clip(np.asarray(image).astype(int) + noise, 0, 255)
+    return pixels.astype(np.uint8), np.array(frame)
+
+
+def detect(image: np.ndarray) -> FrameResult:
+    """Run frame detection with the default configuration."""
+    return FrameDetector().detect(image)
+
+
+def corner_error(result: FrameResult, expected: np.ndarray) -> float:
+    """Return the largest distance of a found corner from the drawn one."""
+    found = np.asarray(result.frame)
+    return float(np.max(np.linalg.norm(found - expected, axis=1)))
+
+
+def test_an_upright_frame_is_found():
+    image, frame = synthetic_scan()
+    result = detect(image)
+    assert result.status == "ok"
+    assert corner_error(result, frame) < 6
+
+
+def test_a_frame_rotated_beyond_two_degrees_is_found():
+    image, frame = synthetic_scan(angle=6)
+    result = detect(image)
+    assert result.status == "ok"
+    assert corner_error(result, frame) < 8
+
+
+def test_each_side_keeps_its_own_direction_under_perspective():
+    image, frame = synthetic_scan(perspective=0.06)
+    result = detect(image)
+    assert result.status == "ok"
+    assert corner_error(result, frame) < 8
+
+
+def test_lettering_outside_the_frame_does_not_move_it():
+    image, frame = synthetic_scan(lettering=True)
+    result = detect(image)
+    assert result.status == "ok"
+    assert corner_error(result, frame) < 6
+
+
+def test_a_flap_without_a_top_line_is_only_a_proposal():
+    image, frame = synthetic_scan(missing="t")
+    result = detect(image)
+    assert result.status == "ambiguous"
+    assert result.how["t"] == "edge"
+    assert result.confidence == 0
+    assert result.line_confidence > 0.5
+    bottom = np.asarray(result.frame)[2:]
+    assert np.max(np.linalg.norm(bottom - frame[2:], axis=1)) < 6
+
+
+def test_a_narrow_strip_uses_lengths_of_its_own_size():
+    image, frame = synthetic_scan(width=1800, height=420)
+    result = detect(image)
+    assert result.status == "ok"
+    assert corner_error(result, frame) < 6
+
+
+def test_a_rejected_frame_is_never_cut_out():
+    image = np.full((900, 1200, 3), 10, dtype=np.uint8)
+    image[60:840, 60:1140] = PAPER
+    image[300:303, 200:400] = INK  # a short stroke, no frame
+    result = detect(image)
+    assert result.status == "no_frame"
+    assert result.frame is None
+    assert not result.shown[450, 600] or result.kept.sum() == 0
+
+
+def test_a_white_page_is_skipped():
+    image = np.full((900, 1200, 3), 250, dtype=np.uint8)
+    image[100:140, 200:700] = 20  # lettering
+    with pytest.raises(ValueError, match="white page"):
+        detect(image)
+
+
+def test_old_paper_on_black_is_not_a_white_page():
+    image, _ = synthetic_scan()
+    assert not ScanPreparer().is_white_page(image)
+
+
+def test_a_side_with_a_long_stretch_without_ink_is_reported():
+    image, _ = synthetic_scan(top_gap=0.35)
+    result = detect(image)
+    assert result.status == "ambiguous"
+    assert "side t" in result.reason
+    assert result.ink_check.sides["t"].gap > DEFAULT.frame.max_ink_gap
+
+
+def test_corners_where_the_lines_do_not_meet_are_reported():
+    image, _ = synthetic_scan(open_corners=60)
+    result = detect(image)
+    assert result.status == "ambiguous"
+    assert "corner" in result.reason
+    assert max(result.ink_check.corners.values()) < (
+        DEFAULT.frame.min_corner_ink
+    )
+
+
+def test_a_well_drawn_frame_passes_the_ink_check():
+    image, _ = synthetic_scan()
+    check = detect(image).ink_check
+    assert not check.problems
+    assert min(side.support for side in check.sides.values()) > 0.9
+    assert min(check.corners.values()) > 0.9
+
+
+def test_a_side_hough_misses_is_found_in_the_ink():
+    image, frame = synthetic_scan(dashed_top=True)
+    result = detect(image)
+    assert result.how["t"] == "ink"
+    assert result.status == "ok"
+    assert corner_error(result, frame) < 6
+
+
+def test_a_flap_side_without_ink_stays_on_the_edge():
+    image, _ = synthetic_scan(missing="t")
+    assert detect(image).how["t"] == "edge"
+
+
+def test_every_stage_is_drawn_at_the_working_size():
+    image, _ = synthetic_scan()
+    steps = FramePlots().stages(image)
+    assert len(steps) == 18
+    assert {step[1].shape[:2] for step in steps} == {image.shape[:2]}
+    images = {name: data for name, data, _ in steps}
+    counted = images["ink f. counted as ink"]
+    assert counted[int(0.12 * 1200), 800]  # the drawn frame's top line
+
+
+def test_the_frame_line_is_the_dip_across_a_side_at_a_corner():
+    image, frame = synthetic_scan()
+    paper = np.array(PAPER, dtype=float)
+    lightness = 1 - InkExtractor().darkness(image, paper)
+    plots = FramePlots()
+    for corner in range(4):
+        for neighbour in ((corner - 1) % 4, (corner + 1) % 4):
+            distance, values = plots.corner_profile(
+                lightness, frame.astype(float), corner, neighbour
+            )
+            assert abs(distance[values.argmin()]) <= 2
+
+
+def test_a_bowed_side_is_followed_along_its_length():
+    image, frame = synthetic_scan(bow=10)
+    result = detect(image)
+    top = np.asarray(result.edges["t"])
+    middle = top[len(top) // 2]
+    assert abs(middle[1] - (frame[0][1] + 10)) < 2  # sags 10 px
+    assert abs(top[0][1] - frame[0][1]) < 3  # the corners stay put
+    assert abs(top[-1][1] - frame[1][1]) < 3
