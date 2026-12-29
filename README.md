@@ -53,7 +53,10 @@ run = ArchivePipeline(config).run("Bartne")
 
 ## Data
 
-Scans are not part of the repository. Put ZIP archives of scans in
+Scans are not part of the repository. Download them by hand from the
+State Archives' portal as described in
+[docs/downloading_scans.md](docs/downloading_scans.md) (no automated
+downloading). Put ZIP archives of scans in
 `workdir/` (e.g. `workdir/Bartne.zip`) and, optionally, layout files with
 the survey section of each scan in `workdir/layouts/`; see
 [workdir/README.md](workdir/README.md). Archives are unpacked into
