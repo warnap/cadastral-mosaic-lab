@@ -19,6 +19,9 @@
   configuration section (`ink_check`, `bow`, `scale_bar`, `grid`,
   `strips`, `mending`).
 - Layout files moved out of the package into the local `workdir/layouts/`.
+- Frame detection on files in worker processes moved to `frame.batch`,
+  so `frame.detection` no longer knows the figures; a test checks that
+  no algorithm imports `plotting` or matplotlib.
 - The configuration models are pydantic models (frozen, strict types,
   unknown keys refused), so they validate themselves; the loader only
   reads and merges YAML, and errors are pydantic's `ValidationError` (a

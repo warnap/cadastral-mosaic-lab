@@ -33,7 +33,8 @@ flowchart LR
 | `labels` | `label`, `parse`, `plain` | Text for enum members, only where values enter or leave; values made JSON-friendly. |
 | `scan` | `ScanPreparer` → `WorkCopy` | Working copy, scanner background, paper colour and area, dark pixels. |
 | `ink.extraction` | `InkExtractor` → `InkSteps` | The ink layer (black top-hat without hue); checks if a line is inked. |
-| `frame.detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | Coordinates the frame stages: found on the working copy, refined on the scan; parallel runs. |
+| `frame.detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | Coordinates the frame stages: found on the working copy, refined on the scan. |
+| `frame.batch` | `detect_files` | Frame detection on scan files in parallel worker processes, which also draw the figures. |
 | `frame.lines` | `LineDetector`, `LineCandidate` | Hough segments, grouping per side, choice, refinement on the scan. |
 | `frame.ink_check` | `InkVerifier` → `InkCheck` | Sides and corners checked in the ink; outer lines taken, missing sides found. |
 | `frame.bowed_sides` | `SideFollower` | Each side followed along the paper's bow; corners where the curves meet. |
@@ -47,7 +48,7 @@ flowchart LR
 | `layout.mending` | `SeamMender` | Seams mended by bending the fragments near them. |
 | `content` | `MapContent` → `VillageArea` | The map's content on the mosaic; the village boundary closed. |
 | `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
-| `plotting` | `FramePlots`, `MosaicPlots` | All figures; no other module imports matplotlib. |
+| `plotting` | `FramePlots`, `MosaicPlots` | All figures. Only `plotting` imports matplotlib and only `frame.batch` imports `plotting` (a test checks it), so no algorithm depends on the figures. |
 | `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive. |
 | `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout; `--edges` adds the edge report. |
 | `edge_report` | `EdgeReporter` → `EdgeReport` | Every edge against every other before joining (by the grid's rules), where each scan lies, the scans that fit nowhere. |
