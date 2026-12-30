@@ -259,8 +259,9 @@ class InkVerifier:
 
         A side: the share of its length (corner to corner) with ink within
         ``band``, and its longest gap. A corner: the share of ink on
-        each of its two arms (``arm`` of the longer side, within the
-        wider ``corner_band``); the weaker arm counts. Sides along the
+        each of its two arms (``arm`` of the longer side, but no longer
+        than the side the arm runs along, within the wider
+        ``corner_band``); the weaker arm counts. Sides along the
         sheet's edge are not checked; parallel lines beyond a side are
         looked for only on the sheet without its edge (``inner``).
         """
@@ -286,11 +287,11 @@ class InkVerifier:
             point = frame[index]
             shares = []
             for neighbour in (frame[index - 1], frame[(index + 1) % 4]):
-                towards = (neighbour - point) / np.linalg.norm(
-                    neighbour - point
-                )
+                length = float(np.linalg.norm(neighbour - point))
+                towards = (neighbour - point) / length
+                reach = min(arm, length)  # not past the next corner
                 inked = self.inks.inked_along(
-                    ink, point, point + arm * towards, corner_band
+                    ink, point, point + reach * towards, corner_band
                 )
                 shares.append(float(inked.mean()) if inked.size else 0.0)
             corners[name] = min(shares)
@@ -301,9 +302,9 @@ class InkVerifier:
         }
         problems = (
             [
-                f"side {label(side)} inked {check.support:.0%}"
+                problem
                 for side, check in sides.items()
-                if not self.side_is_inked(check)
+                for problem in self.side_problems(side, check)
             ]
             + [
                 f"corner {label(name)} inked {share:.0%}"
@@ -317,6 +318,17 @@ class InkVerifier:
             ]
         )
         return InkCheck(sides, corners, outer, problems)
+
+    def side_problems(self, side: Side, check: SideInk) -> list[str]:
+        """Return why a side fails the ink check: too little ink, a gap."""
+        problems = []
+        if check.support < self.config.min_side_ink:
+            problems.append(f"side {label(side)} inked {check.support:.0%}")
+        if check.gap > self.config.max_gap:
+            problems.append(
+                f"side {label(side)} gap {check.gap:.0%} of its length"
+            )
+        return problems
 
     def side_is_inked(self, check: SideInk) -> bool:
         """Whether a side is inked along enough of it without long gaps."""
