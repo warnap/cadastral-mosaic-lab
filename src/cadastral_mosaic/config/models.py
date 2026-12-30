@@ -265,6 +265,16 @@ class ExportConfig(Section):
     sharpen_amount: float
 
 
+class GeoreferenceConfig(Section):
+    """Orthophotos to place the finished map on the ground."""
+
+    wms: str
+    layer: str
+    epsg: PositiveInt
+    preview: PositiveInt
+    timeout: PositiveInt
+
+
 class PlottingConfig(Section):
     """Figures drawn for inspection."""
 
@@ -300,4 +310,5 @@ class Config(Section):
     content: ContentConfig
     boundary: BoundaryConfig
     export: ExportConfig
+    georeference: GeoreferenceConfig
     plotting: PlottingConfig

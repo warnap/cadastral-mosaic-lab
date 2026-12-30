@@ -57,6 +57,9 @@
 - Example notebooks on small samples: ink extraction, line detection,
   fragment matching; and on a local archive: the pipeline and the
   finished map (`ArchivePipeline.export`).
+- Georeferencing (`georeference`, notebook 06): the finished map fitted
+  to pairs of points on GUGiK's orthophoto (EPSG:2180), checked by
+  residuals and an overlay, saved as a world file.
 - A guide to downloading scans by hand from the archive portal.
 - An edge report (`diagnose`, `benchmark --edges`): every edge of every
   fragment against every other before joining, by the grid's own rules

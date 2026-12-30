@@ -48,6 +48,7 @@ flowchart LR
 | `layout.mending` | `SeamMender` | Seams mended by bending the fragments near them. |
 | `content` | `MapContent` → `VillageArea` | The map's content on the mosaic; the village boundary closed. |
 | `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
+| `georeference` | `Georeferencer` → `WorldTransform` | The finished map on the ground: an affine fit to pairs of points, residuals, a world file; orthophotos from a WMS and the map warped onto them. |
 | `plotting` | `FramePlots`, `MosaicPlots` | All figures. Only `plotting` imports matplotlib and only `frame.batch` imports `plotting` (a test checks it), so no algorithm depends on the figures. |
 | `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive; the finished map exported as a PNG. |
 | `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout; `--edges` adds the edge report. |

@@ -206,6 +206,13 @@ export:
   sharpen_radius: 1.5  # unsharp mask radius (px) ...
   sharpen_amount: 2.0  # ... and amount (strong: a very sharp map)
 
+georeference:
+  wms: https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution
+  layer: Raster  # GUGiK's orthophoto
+  epsg: 2180  # PUWG 1992: the orthophoto's and the world file's system
+  preview: 2000  # px wide: the orthophoto fetched to compare with
+  timeout: 60  # s to wait for the orthophoto
+
 plotting:
   thumbnail: 1600  # px wide: figures shown in the notebook (full ones saved)
   frame_display: 2  # scan figures are drawn this many times smaller
