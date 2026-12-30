@@ -5,7 +5,7 @@ import pytest
 
 from cadastral_mosaic.config import DEFAULT
 from cadastral_mosaic.content import MapContent
-from cadastral_mosaic.edge_report import EdgeReporter, as_scanned
+from cadastral_mosaic.edge_report import EdgeReporter, MatchMethod, as_scanned
 from cadastral_mosaic.fragment import MapFragment, ScaleMatcher
 from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side
@@ -267,13 +267,23 @@ def test_every_edge_finds_its_neighbour_and_noise_fits_nowhere() -> None:
             fragment(3, np.rot90(noise, 2).copy()),
         ]
     )
+    sides = EdgeReporter().side_matches(grid)
+    found = sides[1][Side.RIGHT]
+    assert (found.best.partner, found.best.partner_side) == (2, Side.LEFT)
+    assert found.best.measure.convincing
+    assert found.runner_up is not None and found.runner_up.partner == 3
+    assert sides[2][Side.LEFT].best.partner == 1
+    assert not any(side.best.measure.convincing for side in sides[3].values())
+
+
+def test_a_strip_as_long_as_a_side_is_fit_flush_with_it() -> None:
+    ink = ink_map(3, height=HEIGHT + 120, lines=120)
+    sheet = fragment(1, ink[:HEIGHT, :WIDTH].copy())
+    strip = fragment(2, ink[HEIGHT:, :WIDTH].copy())
     reporter = EdgeReporter()
-    best = reporter.best_matches(grid)
-    match = best[1][Side.RIGHT]
-    assert (match.partner, match.partner_side) == (2, Side.LEFT)
-    assert match.convincing
-    assert best[2][Side.LEFT].partner == 1
-    assert not any(found.convincing for found in best[3].values())
+    fits = reporter._flush(sheet.edges[Side.BOTTOM], strip.edges[Side.TOP])
+    assert fits and fits[0].method is MatchMethod.FLUSH
+    assert fits[0].convincing and abs(fits[0].shift) <= 2
 
 
 def test_a_side_of_a_turned_fragment_is_named_as_scanned() -> None:

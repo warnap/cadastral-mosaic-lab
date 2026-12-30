@@ -231,6 +231,14 @@ class MendingConfig:
 
 
 @dataclass(frozen=True)
+class EdgeReportConfig:
+    """When an edge's best partner is convincing in the edge report."""
+
+    sheet_chance: float
+    sheet_crossings: int
+
+
+@dataclass(frozen=True)
 class ContentConfig:
     """The map's content on the mosaic, not blank paper or notes."""
 
@@ -304,6 +312,7 @@ class Config:
     grid: GridConfig
     strips: StripsConfig
     mending: MendingConfig
+    edge_report: EdgeReportConfig
     content: ContentConfig
     boundary: BoundaryConfig
     export: ExportConfig

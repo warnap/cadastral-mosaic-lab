@@ -168,6 +168,11 @@ mending:
   tilt: 0.02  # ... the shift changes along the seam by at most this
   fade: 0.2  # ... and is mended over this share of the sheet width
 
+edge_report:
+  sheet_chance: 2.5  # two full sheets convince with crossings this far
+  # beyond chance (sd) ...
+  sheet_crossings: 8  # ... or this many matched crossings (and no weak seam)
+
 content:
   # Shares of fragment.sheet_width: parcels are where thin ink lines lie
   # close together, washes are wide, notes stand apart.
