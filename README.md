@@ -71,7 +71,15 @@ uv run python -m cadastral_mosaic.benchmark [layout names]
 ```
 
 Results, with every frame and seam, go to `workdir/outputs/benchmark/`
-so that runs with different parameters can be compared.
+so that runs with different parameters can be compared; `--edges` adds
+the edge report to each archive.
+
+To see, for one archive, how every edge matches every other before
+joining, where each scan lies and which scans fit nowhere:
+
+```bash
+uv run python -m cadastral_mosaic.diagnose Bartne
+```
 
 The sample images in `examples/data` are small crops of scans from the
 State Archive in Przemyśl; see

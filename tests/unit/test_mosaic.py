@@ -5,6 +5,7 @@ import pytest
 
 from cadastral_mosaic.config import DEFAULT
 from cadastral_mosaic.content import MapContent
+from cadastral_mosaic.edge_report import EdgeReporter, as_scanned
 from cadastral_mosaic.fragment import MapFragment, ScaleMatcher
 from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side
@@ -254,3 +255,27 @@ def test_strips_are_scaled_to_the_scale_most_fragments_share() -> None:
     assert strip.size == (round(WIDTH * 1.205), round(HEIGHT * 1.205))
     assert strip.tick_period == pytest.approx(60.25)
     assert matched[3] is fragments[3]  # reported, not scaled
+
+
+def test_every_edge_finds_its_neighbour_and_noise_fits_nowhere() -> None:
+    ink = ink_map(lines=80)
+    noise = ink_map(seed=7, lines=15)[:, :WIDTH].copy()  # sparse, unrelated
+    grid = ConnectionGrid(
+        [
+            fragment(1, ink[:, :WIDTH].copy()),
+            fragment(2, ink[:, WIDTH:].copy()),
+            fragment(3, np.rot90(noise, 2).copy()),
+        ]
+    )
+    reporter = EdgeReporter()
+    best = reporter.best_matches(grid)
+    match = best[1][Side.RIGHT]
+    assert (match.partner, match.partner_side) == (2, Side.LEFT)
+    assert match.convincing
+    assert best[2][Side.LEFT].partner == 1
+    assert not any(found.convincing for found in best[3].values())
+
+
+def test_a_side_of_a_turned_fragment_is_named_as_scanned() -> None:
+    assert as_scanned(Side.RIGHT, 1) == Side.TOP  # turned once clockwise
+    assert as_scanned(Side.LEFT, 2) == Side.RIGHT

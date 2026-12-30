@@ -28,7 +28,7 @@ flowchart LR
 | `geometry` | `Line`, `Side`, `Corner` | Lines (meet, project, fit), sides and corners with their neighbours, outward normals, polygon masks. |
 | `warping` | functions | Coons-patch straightening of bowed frames, sampling, bending near edges. |
 | `colour` | `ColourClassifier` | White balance; map colour, washes, white paper, red lines. |
-| `labels` | `label`, `parse` | Text for enum members, only where values enter or leave. |
+| `labels` | `label`, `parse`, `plain` | Text for enum members, only where values enter or leave; values made JSON-friendly. |
 | `scan` | `ScanPreparer` → `WorkCopy` | Working copy, scanner background, paper colour and area, dark pixels. |
 | `ink.extraction` | `InkExtractor` → `InkSteps` | The ink layer (black top-hat without hue); checks if a line is inked. |
 | `frame.detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | Coordinates the frame stages: found on the working copy, refined on the scan; parallel runs. |
@@ -47,7 +47,9 @@ flowchart LR
 | `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
 | `plotting` | `FramePlots`, `MosaicPlots` | All figures; no other module imports matplotlib. |
 | `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive. |
-| `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout. |
+| `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout; `--edges` adds the edge report. |
+| `edge_report` | `EdgeReporter` → `EdgeReport` | Every edge against every other before joining (by the grid's rules), where each scan lies, the scans that fit nowhere. |
+| `diagnose` | CLI | The edge report of one archive, printed and written to JSON. |
 | `workdir` | paths, `unpack` | Local data folder (not in Git). |
 
 ## Declaring the grid by hand

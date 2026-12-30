@@ -43,6 +43,11 @@
 - Example notebooks on small samples: ink extraction, line detection,
   fragment matching.
 - A guide to downloading scans by hand from the archive portal.
+- An edge report (`diagnose`, `benchmark --edges`): every edge of every
+  fragment against every other before joining, by the grid's own rules
+  (full sheets near no shift, strips slid along); each side's best
+  partner, where the grid puts each scan and the scans that fit
+  nowhere.
 - `pre-commit` with ruff (lint and format) and hygiene checks.
 - A test rejecting single-letter names.
 - Corner error: detected frames against the reference frames of the
