@@ -16,7 +16,8 @@ from PIL import Image
 from cadastral_mosaic import workdir
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
-from cadastral_mosaic.export import FragmentSource
+from cadastral_mosaic.content import MapContent
+from cadastral_mosaic.export import FragmentSource, MapExporter
 from cadastral_mosaic.fragment import (
     MapFragment,
     ScaleMatcher,
@@ -144,6 +145,29 @@ class ArchivePipeline:
                 SeamCheck(Verdict.NOT_IN_LAYOUT) for _ in grid.seams
             ]
         return run
+
+    def export(self, run: ArchiveRun, path: Path) -> tuple[int, int]:
+        """Save the finished map of a laid-out run as a PNG at ``path``.
+
+        The map is cut on the village boundary, re-straightened from the
+        scans at their resolution with the seams mended. Return its width
+        and height.
+        """
+        grid = run.grid
+        assert grid is not None, "lay the fragments out first"
+        content = MapContent(self.config)
+        mask = content.mask(grid.placed, grid.laid)
+        area = content.village_area(grid.placed, grid.laid, mask)
+        return MapExporter(self.config).export(
+            grid.placed,
+            grid.laid,
+            area.inside,
+            run.sources(),
+            1 / run.scale,
+            path,
+            area,
+            grid.bends,
+        )
 
     def run(self, name: str) -> ArchiveRun:
         """Run frames, fragments and the grid on an archive.

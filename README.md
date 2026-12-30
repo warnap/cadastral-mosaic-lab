@@ -22,9 +22,11 @@ how the sheets fit together.
 | Fragment matching | Straightened sheets are compared edge to edge: windowed correlation of ink profiles, and lines crossing both edges matched in position and direction, scored against chance. A short fragment slides along an edge to where it belongs. | [03_fragment_matching](examples/03_fragment_matching.ipynb) |
 | Connection grid | A beam search lays the sheets out on the grid of survey sections; strips are added where their crossings match well beyond chance; connections can also be declared by hand. Seams are mended by bending the sheets near their edges. | [04_archive_pipeline](examples/04_archive_pipeline.ipynb) |
 | Map content and export | The map is separated from blank paper and notes, the village boundary (a red line) is closed and the map is cut on it, then exported at the scans' resolution. | [04_archive_pipeline](examples/04_archive_pipeline.ipynb) |
+| The finished map | The exported map of a village as a whole and in details at full resolution, where seams and the cut on the boundary can be judged. | [05_finished_map](examples/05_finished_map.ipynb) |
 
 Notebooks 01–03 run on small samples in `examples/data`; notebook 04 runs
-the whole pipeline on an archive of scans kept locally (see below).
+the whole pipeline on an archive of scans kept locally (see below), and
+notebook 05 shows the map it saves.
 [docs/architecture.md](docs/architecture.md) describes the modules and
 how data flows between them.
 

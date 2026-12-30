@@ -55,7 +55,8 @@
   (`ConnectionGrid.connect`); strips and flaps can be attached
   (`ConnectionGrid.attach`).
 - Example notebooks on small samples: ink extraction, line detection,
-  fragment matching.
+  fragment matching; and on a local archive: the pipeline and the
+  finished map (`ArchivePipeline.export`).
 - A guide to downloading scans by hand from the archive portal.
 - An edge report (`diagnose`, `benchmark --edges`): every edge of every
   fragment against every other before joining, by the grid's own rules
