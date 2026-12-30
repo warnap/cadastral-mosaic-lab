@@ -58,6 +58,7 @@ def synthetic_scan(
     open_corners=0.0,
     dashed_top=False,
     bow=0.0,
+    tick_period=0.0,
 ):
     """Black scanner background, paper, a drawn frame with a green field.
 
@@ -120,6 +121,12 @@ def synthetic_scan(
             draw.line(
                 [tuple(piece_start), tuple(piece_stop)], fill=INK, width=3
             )
+        if tick_period:  # the scale bar: ticks just outside the side
+            outwards = np.array([step[1], -step[0]])  # clockwise frame
+            for along in np.arange(tick_period, length, tick_period):
+                base = start + along * step
+                tip = base + 12 * outwards
+                draw.line([tuple(base), tuple(tip)], fill=INK, width=2)
     if lettering:  # short words just outside the top of the frame
         for word_index in range(6):
             left = frame_x + 60 + word_index * (width - 2 * frame_x) / 7
@@ -280,3 +287,17 @@ def test_a_bowed_side_is_followed_along_its_length():
     assert abs(middle[1] - (frame[0][1] + 10)) < 2  # sags 10 px
     assert abs(top[0][1] - frame[0][1]) < 3  # the corners stay put
     assert abs(top[-1][1] - frame[1][1]) < 3
+
+
+def test_the_scale_bar_period_is_measured_on_every_side():
+    image, frame = synthetic_scan(tick_period=60)
+    result = detect(image)
+    assert set(result.ticks) == set(Side)
+    assert abs(result.tick_period - 60) < 0.6
+    width = np.linalg.norm(frame[1] - frame[0])
+    assert abs(result.summary("scan").ticks_across - width / 60) < 0.2
+
+
+def test_a_frame_without_a_scale_bar_has_no_period():
+    image, _ = synthetic_scan()
+    assert detect(image).tick_period is None

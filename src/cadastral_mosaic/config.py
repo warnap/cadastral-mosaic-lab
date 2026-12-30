@@ -114,6 +114,15 @@ class FrameConfig:
     max_colour_outside: float
     min_colour_area: float
     colour_margin: float
+    tick_near: float
+    tick_far: float
+    tick_detrend: float
+    tick_shortest: float
+    tick_longest: float
+    tick_step: float
+    tick_harmonics: int
+    tick_strength: float
+    tick_agree: float
 
 
 @dataclass(frozen=True)

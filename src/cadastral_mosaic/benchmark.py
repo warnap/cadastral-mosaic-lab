@@ -185,6 +185,12 @@ def details(run: ArchiveRun, archive: ArchiveScore) -> dict[str, Any]:
                     "cover": summary.cover,
                     "frame": summary.frame,
                     "map": summary.is_map,
+                    "tick_period": summary.tick_period,
+                    "ticks_across": summary.ticks_across,
+                    "ticks": {
+                        side: dataclasses.asdict(tick)
+                        for side, tick in summary.ticks.items()
+                    },
                 }
                 for summary in run.summaries
             ],

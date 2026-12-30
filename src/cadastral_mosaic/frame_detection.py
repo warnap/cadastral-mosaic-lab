@@ -76,6 +76,14 @@ class SideInk:
 
 
 @dataclass(frozen=True)
+class TickPeriod:
+    """The scale bar along one frame side: its period and how clear."""
+
+    period: float | None  # scan px between ticks
+    strength: float  # mean autocorrelation at the period's multiples
+
+
+@dataclass(frozen=True)
 class InkCheck:
     """The frame checked against the extracted ink."""
 
@@ -128,6 +136,8 @@ class FrameResult:
     ink_check: InkCheck | None = None
     moved: dict[Side, float] = field(default_factory=dict)
     holds_map: bool = False
+    ticks: dict[Side, TickPeriod] = field(default_factory=dict)
+    tick_period: float | None = None  # the scan's, where sides agree
 
     @property
     def paper(self) -> np.ndarray:
@@ -153,6 +163,8 @@ class FrameResult:
             paper=self.paper,
             cover=self.cover,
             holds_map=self.holds_map,
+            ticks=self.ticks,
+            tick_period=self.tick_period,
         )
 
 
@@ -169,9 +181,21 @@ class FrameSummary:
     paper: np.ndarray | None = None
     cover: dict[Side, float] = field(default_factory=dict)
     holds_map: bool = False
+    ticks: dict[Side, TickPeriod] = field(default_factory=dict)
+    tick_period: float | None = None  # scan px between scale bar ticks
     error: str | None = None
     figures: list[bytes] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
+
+    @property
+    def ticks_across(self) -> float | None:
+        """Return the frame's width in scale bar ticks (25 for a section)."""
+        if self.frame is None or self.tick_period is None:
+            return None
+        corners = np.asarray(self.frame)
+        top = np.linalg.norm(corners[1] - corners[0])
+        bottom = np.linalg.norm(corners[2] - corners[3])
+        return float((top + bottom) / 2 / self.tick_period)
 
     @property
     def is_map(self) -> bool:
@@ -188,6 +212,7 @@ class FrameDetector:
         self.edge = config.scan.edge
         self.min_cover = config.lines.min_cover
         self.full_reach = config.lines.full_reach
+        self.profile_ends = config.fragment.profile_ends
         self.peak = config.lines.peak
         self.preparer = ScanPreparer(config)
         self.lines = LineDetector(config)
@@ -256,6 +281,8 @@ class FrameDetector:
         result.ink_check = self.verify_with_ink(
             ink, frame, result.how, work.inner, scale
         )
+        result.ticks = self.tick_periods(ink, frame, result.how)
+        result.tick_period = self.scan_tick_period(result.ticks)
         del ink
         for problem in result.ink_check.problems:
             result.add_reason(problem)
@@ -801,6 +828,101 @@ class FrameDetector:
             ]
         )
         return InkCheck(sides, corners, outer, problems)
+
+    def tick_periods(
+        self, ink: np.ndarray, frame: np.ndarray, how: dict[Side, SideSource]
+    ) -> dict[Side, TickPeriod]:
+        """Measure the scale bar's period along each side with a line.
+
+        The frame carries ticks every 40 fathoms just outside each side.
+        Along the side, the share of ink across a band from ``tick_near``
+        to ``tick_far`` outside the line (less its running median: stains
+        and lettering) rises at every tick; the period is the one whose
+        first ``tick_harmonics`` multiples the profile's autocorrelation
+        agrees with best, to ``tick_step`` px.
+        """
+        return {
+            side: self._period(self._tick_profile(ink, frame, side), ink)
+            for side in SIDES
+            if how[side] != SideSource.EDGE
+        }
+
+    def _tick_profile(
+        self, ink: np.ndarray, frame: np.ndarray, side: Side
+    ) -> np.ndarray:
+        """Return the ink across the tick band along a side, detrended."""
+        settings = self.config
+        short = min(ink.shape)
+        first, second = side.corners
+        start, stop = frame[first], frame[second]
+        length = float(np.linalg.norm(stop - start))
+        direction = (stop - start) / length
+        outwards = outward_normal(frame, side)
+        along = np.arange(0, length)
+        offsets = np.arange(
+            round(settings.tick_near * short),
+            round(settings.tick_far * short) + 1,
+        )
+        columns = (
+            start[0] + along[:, None] * direction[0] + offsets * outwards[0]
+        )
+        rows = start[1] + along[:, None] * direction[1] + offsets * outwards[1]
+        band = ndimage.map_coordinates(ink, [rows, columns], order=1, cval=0)
+        profile = self.inks.counted(band).mean(axis=1)
+        window = max(3, round(settings.tick_detrend * short) | 1)
+        profile = profile - ndimage.median_filter(profile, window)
+        ends = round(self.profile_ends * length)
+        profile[:ends] = profile[-ends:] = 0
+        return profile - profile.mean()
+
+    def _period(self, profile: np.ndarray, ink: np.ndarray) -> TickPeriod:
+        """Return the period a profile repeats with, and how clearly."""
+        settings = self.config
+        correlation = np.correlate(profile, profile, "full")[
+            profile.size - 1 :
+        ]
+        if correlation[0] <= 0:
+            return TickPeriod(None, 0.0)
+        correlation = correlation / correlation[0]
+        short = min(ink.shape)
+        periods = np.arange(
+            settings.tick_shortest * short,
+            settings.tick_longest * short,
+            settings.tick_step,
+        )
+        multiples = periods[:, None] * np.arange(
+            1, settings.tick_harmonics + 1
+        )
+        fits = multiples[:, -1] < correlation.size - 1
+        if not fits.any():
+            return TickPeriod(None, 0.0)
+        lags = np.arange(correlation.size)
+        scores = np.interp(multiples[fits], lags, correlation).mean(axis=1)
+        best = int(np.argmax(scores))
+        return TickPeriod(float(periods[fits][best]), float(scores[best]))
+
+    def scan_tick_period(self, ticks: dict[Side, TickPeriod]) -> float | None:
+        """Return the scan's tick period: the median of agreeing sides.
+
+        Sides scoring at least ``tick_strength`` vote; the largest group
+        within ``tick_agree`` of each other, of two sides or more, wins.
+        """
+        strong = [
+            tick.period
+            for tick in ticks.values()
+            if tick.period is not None
+            and tick.strength >= self.config.tick_strength
+        ]
+        best: list[float] = []
+        for candidate in strong:
+            members = [
+                period
+                for period in strong
+                if abs(period / candidate - 1) <= self.config.tick_agree
+            ]
+            if len(members) > len(best):
+                best = members
+        return float(np.median(best)) if len(best) >= 2 else None
 
     def side_is_inked(self, check: SideInk) -> bool:
         """Whether a side is inked along enough of it without long gaps."""

@@ -84,6 +84,17 @@ frame:
   max_colour_outside: 0.01  # map colour outside the frame: share of its area
   min_colour_area: 0.0002  # kept colour outside: share of the sheet at least
   colour_margin: 0.005  # ... grown by this
+  # The frame's scale bar: ticks every 40 fathoms just outside each side.
+  tick_near: 0.001  # ticks looked for from this share outside the line ...
+  tick_far: 0.006  # ... to this share
+  tick_detrend: 0.017  # ... the profile along the side less its running
+  # median over this share (lettering and stains)
+  tick_shortest: 0.015  # a tick period is at least this share ...
+  tick_longest: 0.08  # ... and at most this share
+  tick_step: 0.1  # px between periods tried
+  tick_harmonics: 4  # a period is scored at this many multiples ...
+  tick_strength: 0.2  # ... by the mean autocorrelation there, at least
+  tick_agree: 0.02  # sides agreeing within this share give the scan's period
 
 fragment:
   sheet_width: 1500  # px of a full sheet's frame width when straightened
