@@ -5,8 +5,8 @@ from cadastral_mosaic.benchmark import (
     corner_errors,
     table,
     totals,
-    why_unplaced,
 )
+from cadastral_mosaic.edge_report import why_unplaced
 from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
 from cadastral_mosaic.layout.files import Layout
 

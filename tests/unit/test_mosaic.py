@@ -40,7 +40,7 @@ def fragment(number: int, ink: np.ndarray) -> MapFragment:
     return MapFragment(number, FrameStatus.OK, colour, ink).measured()
 
 
-def test_crossings_line_up_two_neighbours():
+def test_crossings_line_up_two_neighbours() -> None:
     ink = ink_map()
     left = fragment(1, ink[:, :WIDTH].copy())
     right = fragment(2, ink[:, WIDTH:].copy())
@@ -53,7 +53,7 @@ def test_crossings_line_up_two_neighbours():
     assert abs(shift) <= 2
 
 
-def test_neighbours_are_joined_side_by_side():
+def test_neighbours_are_joined_side_by_side() -> None:
     ink = ink_map()
     grid = ConnectionGrid(
         [fragment(1, ink[:, :WIDTH]), fragment(2, ink[:, WIDTH:])]
@@ -70,7 +70,7 @@ def test_neighbours_are_joined_side_by_side():
     assert abs(grid.placed[(2, 0)][1] - grid.placed[(1, 0)][1]) <= 2
 
 
-def test_a_sheet_scanned_upside_down_is_turned_back():
+def test_a_sheet_scanned_upside_down_is_turned_back() -> None:
     ink = ink_map()
     upside_down = np.rot90(ink[:, WIDTH:], 2)
     grid = ConnectionGrid(
@@ -80,7 +80,7 @@ def test_a_sheet_scanned_upside_down_is_turned_back():
     assert len(grid.seams) == 1
 
 
-def test_a_declared_connection_is_kept_even_against_the_ink():
+def test_a_declared_connection_is_kept_even_against_the_ink() -> None:
     ink = ink_map()
     grid = ConnectionGrid(
         [fragment(1, ink[:, :WIDTH]), fragment(2, ink[:, WIDTH:])]
@@ -95,7 +95,7 @@ def test_a_declared_connection_is_kept_even_against_the_ink():
     assert (seam.first, seam.second) == ((2, 0), (1, 0))
 
 
-def test_connecting_a_strip_is_refused():
+def test_connecting_a_strip_is_refused() -> None:
     ink = ink_map(3, height=HEIGHT + 120, lines=120)
     sheet = fragment(1, ink[:HEIGHT, :WIDTH].copy())
     strip = fragment(2, ink[HEIGHT:, :WIDTH].copy())
@@ -104,7 +104,7 @@ def test_connecting_a_strip_is_refused():
         grid.connect(1, 2, SeamDirection.BELOW)
 
 
-def test_a_flap_scanned_sideways_is_turned_and_put_below():
+def test_a_flap_scanned_sideways_is_turned_and_put_below() -> None:
     ink = ink_map(3, height=HEIGHT + 120, lines=120)
     above = fragment(1, ink[:HEIGHT, :WIDTH].copy())
     flap = ink[HEIGHT:, :WIDTH]  # 120 px high, the sheet's width
@@ -117,13 +117,13 @@ def test_a_flap_scanned_sideways_is_turned_and_put_below():
     assert abs(left - grid.placed[(1, 0)][0]) <= 2
 
 
-def test_a_seam_without_matching_crossings_keeps_sections_aligned():
+def test_a_seam_without_matching_crossings_keeps_sections_aligned() -> None:
     first = np.array([100.0, 230.0, 380.0])
     second = np.array([160.0, 300.0])
     assert EdgeMatcher().refine_shift(first, second, HEIGHT) == (0, 0)
 
 
-def test_a_sheet_drawn_only_above_a_grid_line_is_cut_there():
+def test_a_sheet_drawn_only_above_a_grid_line_is_cut_there() -> None:
     ink = ink_map()[:, :WIDTH].copy()
     colour = np.dstack([1 - ink] * 3)
     colour[..., 1] = np.maximum(colour[..., 1] - 0.2, 0)  # green fields
@@ -137,7 +137,7 @@ def test_a_sheet_drawn_only_above_a_grid_line_is_cut_there():
     assert not full.cut
 
 
-def test_only_the_map_is_kept_not_blank_paper_or_lettering():
+def test_only_the_map_is_kept_not_blank_paper_or_lettering() -> None:
     colour = np.ones((1200, 1500, 3), dtype=np.float32)
     colour[200:1000, 300:1200] = (0.6, 0.85, 0.6)  # a green field
     colour[500:700, 600:900] = 1  # a pale parcel inside it
@@ -152,7 +152,7 @@ def test_only_the_map_is_kept_not_blank_paper_or_lettering():
     assert not mask[1150, 100]
 
 
-def test_a_bowed_frame_is_straightened_along_its_sides():
+def test_a_bowed_frame_is_straightened_along_its_sides() -> None:
     frame = np.array(
         [(10.0, 20.0), (210.0, 20.0), (210.0, 120.0), (10.0, 120.0)]
     )
@@ -166,7 +166,7 @@ def test_a_bowed_frame_is_straightened_along_its_sides():
     assert abs(grid[0, 49, 50] - (120 - 100 / 50)) < 0.5  # the bottom: not
 
 
-def test_a_broken_boundary_is_closed_and_cut_on_its_red_line():
+def test_a_broken_boundary_is_closed_and_cut_on_its_red_line() -> None:
     rows, columns = np.mgrid[:1200, :1500]
     radius = np.hypot(rows - 600, columns - 750)
     colour = np.ones((1200, 1500, 3), dtype=np.float32)
@@ -186,7 +186,7 @@ def test_a_broken_boundary_is_closed_and_cut_on_its_red_line():
     assert not area.inside[100, 100]
 
 
-def test_a_sheet_scanned_at_another_size_is_scaled():
+def test_a_sheet_scanned_at_another_size_is_scaled() -> None:
     sheet = fragment(1, ink_map()[:, :WIDTH].copy())
     sheet.cut = {Side.BOTTOM: 100}
     smaller = sheet.scaled(0.5)
@@ -194,7 +194,7 @@ def test_a_sheet_scanned_at_another_size_is_scaled():
     assert smaller.cut == {Side.BOTTOM: 50}
 
 
-def test_a_seam_whose_content_is_off_is_mended_by_bending():
+def test_a_seam_whose_content_is_off_is_mended_by_bending() -> None:
     ink = ink_map(lines=80)
     right = np.roll(ink[:, WIDTH:], 6, axis=0)  # its content 6 px lower
     grid = ConnectionGrid(
