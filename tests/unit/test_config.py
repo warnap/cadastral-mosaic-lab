@@ -46,6 +46,18 @@ def test_a_wrong_file_is_refused_naming_the_problem(
         load_config(write(tmp_path, text))
 
 
+def test_an_empty_file_keeps_the_defaults(tmp_path: Path) -> None:
+    assert load_config(write(tmp_path, "")) == DEFAULT
+
+
+@pytest.mark.parametrize("text", ["false\n", "0\n", "[]\n", "[1]\n"])
+def test_a_file_that_is_not_sections_is_refused(
+    tmp_path: Path, text: str
+) -> None:
+    with pytest.raises(ValidationError, match="valid dictionary"):
+        load_config(write(tmp_path, text))
+
+
 def test_sections_given_directly_are_checked_too() -> None:
     values = yaml.safe_load(DEFAULTS.read_text())
     with pytest.raises(ValidationError, match="extra"):
