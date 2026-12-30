@@ -25,7 +25,8 @@ flowchart LR
 | Module | Main types | Role |
 | --- | --- | --- |
 | `config.models` | `Config`, one frozen dataclass per section | The parameters as data, one section per stage. |
-| `config.settings` | `load_config`, `config_from_dict`, `ConfigError`, `DEFAULT` | Reads `config/config.yaml`, overrides from another file; unknown keys, non-mapping sections and wrong types are errors. |
+| `config.loader` | `load_config`, `config_from_dict`, `ConfigError` | Loads `config/config.yaml`, overrides from another file; unknown keys, non-mapping sections and wrong types are errors. |
+| `config.settings` | `DEFAULT` | The default parameters, loaded once. |
 | `geometry` | `Line`, `Side`, `Corner` | Lines (meet, project, fit), sides and corners with their neighbours, outward normals, polygon masks. |
 | `warping` | functions | Coons-patch straightening of bowed frames, sampling, bending near edges. |
 | `colour` | `ColourClassifier` | White balance; map colour, washes, white paper, red lines. |
