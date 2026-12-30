@@ -24,7 +24,7 @@ flowchart LR
 
 | Module | Main types | Role |
 | --- | --- | --- |
-| `config.models` | `Config`, one frozen dataclass per section | The parameters as data, one section per stage. |
+| `config.models` | `Config`, one pydantic model per section | The parameters as data, one section per stage; frozen, strictly typed, unknown keys refused. |
 | `config.loader` | `load_config`, `config_from_dict`, `ConfigError` | Loads `config/config.yaml`, overrides from another file; unknown keys, non-mapping sections and wrong types are errors. |
 | `config.settings` | `DEFAULT` | The default parameters, loaded once. |
 | `geometry` | `Line`, `Side`, `Corner` | Lines (meet, project, fit), sides and corners with their neighbours, outward normals, polygon masks. |

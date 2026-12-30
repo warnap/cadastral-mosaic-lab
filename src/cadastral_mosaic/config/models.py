@@ -1,22 +1,36 @@
-"""The pipeline's parameters as data: one frozen dataclass per section.
+"""The pipeline's parameters as data: one validated model per section.
 
 Each section belongs to one stage of the pipeline (``config.yaml`` has
-the values and what each means); ``Config`` holds them all. Reading and
-checking them is ``settings``'s job.
+the values and what each means); ``Config`` holds them all. The models
+check themselves: every key is required, unknown keys are refused and
+values must have their declared type (strict: no "4" for an int, no
+``true`` for a number; a whole number is accepted for a float, a list
+for a tuple of floats). Loading them from YAML is ``loader``'s job.
 """
 
-from dataclasses import dataclass
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Strict
 
 
-@dataclass(frozen=True)
-class RuntimeConfig:
+class Section(BaseModel):
+    """A frozen, strictly checked group of parameters."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+
+# A tuple of floats given as a YAML list: the list is accepted, each
+# number is still checked strictly.
+Floats = Annotated[tuple[Annotated[float, Strict()], ...], Strict(False)]
+
+
+class RuntimeConfig(Section):
     """Parallel processing."""
 
     workers: int
 
 
-@dataclass(frozen=True)
-class ScanConfig:
+class ScanConfig(Section):
     """Working copy, scanner background, paper and "towards black"."""
 
     work_size: int
@@ -38,8 +52,7 @@ class ScanConfig:
     edge: float
 
 
-@dataclass(frozen=True)
-class ColourConfig:
+class ColourConfig(Section):
     """White balance and colour classes of paper, map colour and washes."""
 
     paper_white: float
@@ -48,8 +61,7 @@ class ColourConfig:
     neutral_spread: float
 
 
-@dataclass(frozen=True)
-class InkConfig:
+class InkConfig(Section):
     """Ink extraction: thin dark strokes without a hue of their own."""
 
     max_hue_change: float
@@ -59,8 +71,7 @@ class InkConfig:
     step: int
 
 
-@dataclass(frozen=True)
-class LineConfig:
+class LineConfig(Section):
     """Line segments, grouping into lines and refinement on the scan."""
 
     hough_threshold: int
@@ -68,7 +79,7 @@ class LineConfig:
     segment: float
     segment_gap: float
     line_width: float
-    refine_bands: tuple[float, ...]
+    refine_bands: Floats
     max_tilt: float
     same_direction: float
     min_cover: float
@@ -82,8 +93,7 @@ class LineConfig:
     max_slope: float
 
 
-@dataclass(frozen=True)
-class FrameConfig:
+class FrameConfig(Section):
     """Frame checks and map colour in and outside the frame."""
 
     min_area: float
@@ -94,8 +104,7 @@ class FrameConfig:
     colour_margin: float
 
 
-@dataclass(frozen=True)
-class InkCheckConfig:
+class InkCheckConfig(Section):
     """Checking a frame against the ink; outer and missing sides."""
 
     band: float
@@ -110,8 +119,7 @@ class InkCheckConfig:
     missing_reach: float
 
 
-@dataclass(frozen=True)
-class BowConfig:
+class BowConfig(Section):
     """Following the bowed sides of old paper."""
 
     sample_step: float
@@ -121,8 +129,7 @@ class BowConfig:
     min_samples: float
 
 
-@dataclass(frozen=True)
-class ScaleBarConfig:
+class ScaleBarConfig(Section):
     """Measuring the period of the frame's scale bar ticks."""
 
     near: float
@@ -136,8 +143,7 @@ class ScaleBarConfig:
     agree: float
 
 
-@dataclass(frozen=True)
-class FragmentConfig:
+class FragmentConfig(Section):
     """Straightened fragments, their trimming and edge measurements."""
 
     sheet_width: int
@@ -165,8 +171,7 @@ class FragmentConfig:
         return round(self.sheet_width / self.section_aspect)
 
 
-@dataclass(frozen=True)
-class MatchingConfig:
+class MatchingConfig(Section):
     """Comparing two fragment edges: profiles and crossings."""
 
     max_shift: float
@@ -183,8 +188,7 @@ class MatchingConfig:
     min_score: float
 
 
-@dataclass(frozen=True)
-class GridConfig:
+class GridConfig(Section):
     """Searching the layout of full sheets on the grid of sections."""
 
     baseline: float
@@ -196,8 +200,7 @@ class GridConfig:
     ambiguous: float
 
 
-@dataclass(frozen=True)
-class StripsConfig:
+class StripsConfig(Section):
     """Adding strips and attached flaps to the laid-out sheets."""
 
     min_overlap: float
@@ -208,8 +211,7 @@ class StripsConfig:
     max_overlap_area: float
 
 
-@dataclass(frozen=True)
-class MendingConfig:
+class MendingConfig(Section):
     """Mending seams: lining their content up by bending the fragments."""
 
     reach: float
@@ -218,16 +220,14 @@ class MendingConfig:
     fade: float
 
 
-@dataclass(frozen=True)
-class EdgeReportConfig:
+class EdgeReportConfig(Section):
     """When an edge's best partner is convincing in the edge report."""
 
     sheet_chance: float
     sheet_crossings: int
 
 
-@dataclass(frozen=True)
-class ContentConfig:
+class ContentConfig(Section):
     """The map's content on the mosaic, not blank paper or notes."""
 
     stroke: int
@@ -243,8 +243,7 @@ class ContentConfig:
     seam_gap: int
 
 
-@dataclass(frozen=True)
-class BoundaryConfig:
+class BoundaryConfig(Section):
     """The village boundary: a red line, closed where it is broken."""
 
     red: float
@@ -258,8 +257,7 @@ class BoundaryConfig:
     agree: float
 
 
-@dataclass(frozen=True)
-class ExportConfig:
+class ExportConfig(Section):
     """The exported map."""
 
     seam_band: float
@@ -267,8 +265,7 @@ class ExportConfig:
     sharpen_amount: float
 
 
-@dataclass(frozen=True)
-class PlottingConfig:
+class PlottingConfig(Section):
     """Figures drawn for inspection."""
 
     thumbnail: int
@@ -282,8 +279,7 @@ class PlottingConfig:
     profile_band: float
 
 
-@dataclass(frozen=True)
-class Config:
+class Config(Section):
     """All parameters of the pipeline, one section per stage."""
 
     runtime: RuntimeConfig

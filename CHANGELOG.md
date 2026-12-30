@@ -19,6 +19,10 @@
   configuration section (`ink_check`, `bow`, `scale_bar`, `grid`,
   `strips`, `mending`).
 - Layout files moved out of the package into the local `workdir/layouts/`.
+- The configuration models are pydantic models (frozen, strict types,
+  unknown keys refused), so they validate themselves; the loader only
+  reads and merges YAML. A whole number given for a float parameter now
+  becomes a float (15 -> 15.0).
 - The configuration is split into its data models (`config.models`), its
   loading and checking (`config.loader`: `load_config`,
   `config_from_dict`) and the settings themselves (`config.settings`:

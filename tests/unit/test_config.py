@@ -55,7 +55,7 @@ def test_sections_given_directly_are_checked_too() -> None:
     values = yaml.safe_load(DEFAULTS.read_text())
     with pytest.raises(ConfigError, match="extra"):
         config_from_dict(values | {"extra": {}})
-    with pytest.raises(ConfigError, match="mapping"):
+    with pytest.raises(ConfigError, match="runtime"):
         config_from_dict(values | {"runtime": None})
 
 
