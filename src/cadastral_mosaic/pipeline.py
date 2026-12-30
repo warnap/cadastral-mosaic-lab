@@ -99,6 +99,8 @@ class ArchivePipeline:
         fragments share, by the frame's scale bar (``ScaleMatcher``).
         """
         maps = run.maps
+        if not maps:
+            raise ValueError(f"{run.name}: no map frame found on any scan")
         frames = [frame for _, _, frame in maps]
         run.scale = self.config.fragment.sheet_width / median_frame_width(
             frames, self.config
@@ -142,5 +144,8 @@ class ArchivePipeline:
         return run
 
     def run(self, name: str) -> ArchiveRun:
-        """Run frames, fragments and the grid on an archive."""
+        """Run frames, fragments and the grid on an archive.
+
+        An archive with no map frame raises ``ValueError``.
+        """
         return self.lay_out(self.straighten(self.detect(name)))

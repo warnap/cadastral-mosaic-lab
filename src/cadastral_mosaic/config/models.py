@@ -10,7 +10,7 @@ for a tuple of floats). Loading them from YAML is ``loader``'s job.
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Strict
+from pydantic import BaseModel, ConfigDict, PositiveInt, Strict
 
 
 class Section(BaseModel):
@@ -27,7 +27,7 @@ Floats = Annotated[tuple[Annotated[float, Strict()], ...], Strict(False)]
 class RuntimeConfig(Section):
     """Parallel processing."""
 
-    workers: int
+    workers: PositiveInt
 
 
 class ScanConfig(Section):

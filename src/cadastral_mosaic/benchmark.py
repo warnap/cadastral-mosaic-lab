@@ -309,7 +309,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=workdir.OUTPUTS / "benchmark" / time.strftime("%Y%m%d-%H%M"),
+        default=workdir.OUTPUTS / "benchmark" / time.strftime("%Y%m%d-%H%M%S"),
         help="folder for the results (default: workdir/outputs/benchmark)",
     )
     parser.add_argument(
@@ -336,7 +336,11 @@ def main(argv: list[str] | None = None) -> None:
             )
             continue
         start = time.time()
-        run = pipeline.run(layout.directory)
+        run = pipeline.detect(layout.directory)
+        if not run.maps:
+            print(f"{layout.village}: no map frame found, skipped")
+            continue
+        run = pipeline.lay_out(pipeline.straighten(run))
         archive = score(run, path.stem, time.time() - start)
         scores.append(archive)
         record = details(run, archive)

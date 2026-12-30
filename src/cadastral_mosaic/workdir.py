@@ -9,6 +9,7 @@ another folder. Nothing in it but its README is kept in Git.
 
 import os
 import shutil
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -37,10 +38,15 @@ def unpack(name: str) -> Path:
         target.is_dir() and archive.stat().st_mtime > target.stat().st_mtime
     )
     if not target.is_dir() or stale:
-        partial = target.with_suffix(".partial")
-        shutil.rmtree(partial, ignore_errors=True)
-        with zipfile.ZipFile(archive) as files:
-            files.extractall(partial)
+        # A fresh folder of its own, so no other archive's is touched.
+        SCANS.mkdir(parents=True, exist_ok=True)
+        partial = Path(tempfile.mkdtemp(prefix=f".{name}.", dir=SCANS))
+        try:
+            with zipfile.ZipFile(archive) as files:
+                files.extractall(partial)
+        except BaseException:
+            shutil.rmtree(partial, ignore_errors=True)
+            raise
         shutil.rmtree(target, ignore_errors=True)
         partial.rename(target)
     return target

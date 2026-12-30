@@ -72,6 +72,18 @@
   verdict changes, correct seams score higher, and one tied layout
   (Przegonina) is now decided.
 
+### Fixed
+
+- Unpacking an archive uses a fresh temporary folder, so archives such
+  as `abc.1` and `abc.2` no longer share one and a folder named
+  `abc.partial` is no longer deleted.
+- The export takes more than 255 fragments.
+- An archive with no map frame is refused by name (`ValueError`) and
+  skipped by the benchmark, instead of a NumPy error stopping the run.
+- A configuration file that is not a mapping of sections, or zero
+  workers, is refused when loading.
+- Benchmark runs started in the same minute no longer share a folder.
+
 ### Removed
 
 - The legacy experiments, the dependencies only they used (affine,

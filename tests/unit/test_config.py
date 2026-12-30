@@ -35,6 +35,7 @@ def test_a_file_overrides_only_what_it_names(tmp_path: Path) -> None:
         ("runtime:\n  workers: '4'\n", "runtime.workers"),
         ("runtime:\n  workers: 2.5\n", "runtime.workers"),
         ("runtime:\n  workers: true\n", "runtime.workers"),
+        ("runtime:\n  workers: 0\n", "runtime.workers"),
         ("lines:\n  max_tilt: '15'\n", "lines.max_tilt"),
         ("lines:\n  refine_bands: [0.1, x]\n", "lines.refine_bands"),
     ],

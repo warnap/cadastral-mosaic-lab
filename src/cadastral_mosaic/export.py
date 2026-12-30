@@ -62,7 +62,7 @@ class MapExporter:
         top_edge = min(top for _, top in placed.values())
         height, width = (round(value * factor) for value in mask.shape)
         canvas = np.zeros((height, width, 4), dtype=np.uint8)
-        owner = np.zeros((height, width), dtype=np.uint8)  # index + 1
+        owner = np.zeros((height, width), dtype=np.uint16)  # index + 1
         depth = np.zeros((height, width), dtype=np.uint8)  # px from edge
         fade = self.config.mending.fade * fragment_config.sheet_width
         for index, (key, (left, top)) in enumerate(placed.items(), start=1):
