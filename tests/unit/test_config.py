@@ -1,8 +1,15 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config import DEFAULT, DEFAULTS, Config, ConfigError
+
+
+def write(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "override.yaml"
+    path.write_text(text)
+    return path
 
 
 def test_the_defaults_load_every_section() -> None:
@@ -12,15 +19,41 @@ def test_the_defaults_load_every_section() -> None:
 
 
 def test_a_file_overrides_only_what_it_names(tmp_path: Path) -> None:
-    override = tmp_path / "override.yaml"
-    override.write_text("matching:\n  min_crossings: 6\n")
-    config = Config.load(override)
+    config = Config.load(write(tmp_path, "matching:\n  min_crossings: 6\n"))
     assert config.matching.min_crossings == 6
     assert config.matching.cross_match == DEFAULT.matching.cross_match
 
 
-def test_an_unknown_key_is_an_error(tmp_path: Path) -> None:
-    override = tmp_path / "typo.yaml"
-    override.write_text("matching:\n  min_crosings: 6\n")
-    with pytest.raises(KeyError, match="min_crosings"):
-        Config.load(override)
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("matching:\n  min_crosings: 6\n", "min_crosings"),
+        ("matchin:\n  min_crossings: 6\n", "matchin"),
+        ("matching: []\n", "mapping"),
+        ("matching:\n", "mapping"),
+        ("runtime:\n  workers: '4'\n", "runtime.workers"),
+        ("runtime:\n  workers: 2.5\n", "runtime.workers"),
+        ("runtime:\n  workers: true\n", "runtime.workers"),
+        ("lines:\n  max_tilt: '15'\n", "lines.max_tilt"),
+        ("lines:\n  refine_bands: [0.1, x]\n", "lines.refine_bands"),
+    ],
+)
+def test_a_wrong_file_is_refused_naming_the_problem(
+    tmp_path: Path, text: str, names: str
+) -> None:
+    with pytest.raises(ConfigError, match=names):
+        Config.load(write(tmp_path, text))
+
+
+def test_sections_given_directly_are_checked_too() -> None:
+    values = yaml.safe_load(DEFAULTS.read_text())
+    with pytest.raises(ConfigError, match="extra"):
+        Config.from_dict(values | {"extra": {}})
+    with pytest.raises(ConfigError, match="mapping"):
+        Config.from_dict(values | {"runtime": None})
+
+
+def test_a_float_parameter_takes_a_whole_number() -> None:
+    values = yaml.safe_load(DEFAULTS.read_text())
+    values["lines"]["peak"] = 1
+    assert Config.from_dict(values).lines.peak == 1

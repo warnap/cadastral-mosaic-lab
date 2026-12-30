@@ -2,17 +2,22 @@
 
 The defaults live in ``config.yaml`` next to this module. ``Config.load``
 reads them and, given a path, overrides any subset with the values of
-another YAML file; unknown or missing keys are errors, so a typo cannot
-silently fall back to a default.
+another YAML file. Unknown or missing sections and keys, sections that
+are not mappings and values of the wrong type are all ``ConfigError``s,
+so a typo cannot silently fall back to a default or fail later on.
 """
 
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Self, get_type_hints
+from typing import Any, Self, get_args, get_origin, get_type_hints
 
 import yaml
 
 DEFAULTS = Path(__file__).with_name("config.yaml")
+
+
+class ConfigError(ValueError):
+    """A configuration that does not match the parameters."""
 
 
 @dataclass(frozen=True)
@@ -310,43 +315,90 @@ class Config:
         if path is not None:
             for section, overrides in _read(Path(path)).items():
                 if section not in values:
-                    raise KeyError(f"unknown config section: {section}")
-                unknown = set(overrides) - set(values[section])
+                    raise ConfigError(f"unknown config section: {section}")
+                unknown = set(_mapping(section, overrides)) - set(
+                    values[section]
+                )
                 if unknown:
-                    raise KeyError(f"unknown keys in {section}: {unknown}")
-                values[section] |= overrides
+                    raise ConfigError(
+                        f"unknown keys in {section}: {sorted(unknown)}"
+                    )
+                values[section] = values[section] | overrides
         return cls.from_dict(values)
 
     @classmethod
-    def from_dict(cls, values: dict[str, dict[str, Any]]) -> Self:
-        """Build the config from sections of plain values."""
-        sections = {}
+    def from_dict(cls, values: dict[str, Any]) -> Self:
+        """Build the config from sections of plain values, checked."""
         types = get_type_hints(cls)
+        unknown = set(values) - set(types)
+        if unknown:
+            raise ConfigError(f"unknown config sections: {sorted(unknown)}")
+        sections = {}
         for section in fields(cls):
             section_type = types[section.name]
-            names = {entry.name for entry in fields(section_type)}
-            given = values.get(section.name)
-            if given is None or set(given) != names:
-                missing = names - set(given or {})
-                extra = set(given or {}) - names
-                raise KeyError(
-                    f"config section {section.name}: missing {missing},"
-                    f" unknown {extra}"
+            given = _mapping(section.name, values.get(section.name))
+            hints = get_type_hints(section_type)
+            missing, extra = set(hints) - set(given), set(given) - set(hints)
+            if missing or extra:
+                raise ConfigError(
+                    f"config section {section.name}: missing "
+                    f"{sorted(missing)}, unknown {sorted(extra)}"
                 )
-            converted = {
-                key: tuple(value) if isinstance(value, list) else value
-                for key, value in given.items()
-            }
-            sections[section.name] = section_type(**converted)
+            sections[section.name] = section_type(
+                **{
+                    key: _checked(f"{section.name}.{key}", value, hints[key])
+                    for key, value in given.items()
+                }
+            )
         return cls(**sections)
 
 
-def _read(path: Path) -> dict[str, dict[str, Any]]:
+def _mapping(section: str, given: Any) -> dict[str, Any]:
+    """Return a section's parameters; a section must be a mapping."""
+    if not isinstance(given, dict):
+        raise ConfigError(
+            f"config section {section} must be a mapping of parameters,"
+            f" not {type(given).__name__}"
+        )
+    return given
+
+
+def _is_number(value: Any) -> bool:
+    """Whether a value is an int or float (bool is not a number here)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _checked(name: str, value: Any, kind: Any) -> Any:
+    """Return a parameter's value if it has the declared type.
+
+    An int parameter takes an int; a float takes an int or a float (kept
+    as given); a tuple of floats takes a list of them.
+    """
+    if kind is int:
+        valid = isinstance(value, int) and not isinstance(value, bool)
+    elif kind is float:
+        valid = _is_number(value)
+    elif get_origin(kind) is tuple and get_args(kind)[0] is float:
+        valid = isinstance(value, (list, tuple)) and all(
+            _is_number(item) for item in value
+        )
+        value = tuple(value) if valid else value
+    else:
+        raise ConfigError(f"{name}: unsupported parameter type {kind}")
+    if not valid:
+        raise ConfigError(
+            f"{name}: expected {getattr(kind, '__name__', kind)},"
+            f" got {value!r}"
+        )
+    return value
+
+
+def _read(path: Path) -> dict[str, Any]:
     """Return the sections of a YAML file."""
     with path.open() as file:
         loaded = yaml.safe_load(file) or {}
     if not isinstance(loaded, dict):
-        raise ValueError(f"{path}: expected sections of parameters")
+        raise ConfigError(f"{path}: expected sections of parameters")
     return loaded
 
 
