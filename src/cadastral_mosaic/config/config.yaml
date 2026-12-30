@@ -203,6 +203,7 @@ boundary:
 export:
   seam_band: 0.0007  # frame lines this far either side of a seam (share of
   # sheet_width) are painted over from both sides
+  contact: 0.01  # fragments this close (share of sheet_width) meet in a seam
   sharpen_radius: 1.5  # unsharp mask radius (px) ...
   sharpen_amount: 2.0  # ... and amount (strong: a very sharp map)
 
@@ -223,3 +224,5 @@ plotting:
   profile_reach: 0.06  # lightness profiles across a side reach this far out
   profile_from: 0.03  # ... taken this far along the side from the corner
   profile_band: 0.006  # ... the darkest of a band this wide along the side
+  seam_piece: 1000  # px of the exported map along a seam, per piece shown
+  seam_across: 400  # ... and across it

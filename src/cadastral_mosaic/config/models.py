@@ -261,6 +261,7 @@ class ExportConfig(Section):
     """The exported map."""
 
     seam_band: float
+    contact: float
     sharpen_radius: float
     sharpen_amount: float
 
@@ -287,6 +288,8 @@ class PlottingConfig(Section):
     profile_reach: float
     profile_from: float
     profile_band: float
+    seam_piece: PositiveInt
+    seam_across: PositiveInt
 
 
 class Config(Section):

@@ -56,7 +56,8 @@
   (`ConnectionGrid.attach`).
 - Example notebooks on small samples: ink extraction, line detection,
   fragment matching; and on a local archive: the pipeline and the
-  finished map (`ArchivePipeline.export`).
+  finished map (`ArchivePipeline.export`) with every seam at full
+  resolution and its data (`ArchivePipeline.seam_places`, `SeamPlots`).
 - Georeferencing (`georeference`, notebook 06): the finished map fitted
   to pairs of points on GUGiK's orthophoto (EPSG:2180), checked by
   residuals and an overlay, saved as a world file.

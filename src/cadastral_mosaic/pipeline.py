@@ -19,6 +19,7 @@ from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.content import MapContent
 from cadastral_mosaic.export import FragmentSource, MapExporter
 from cadastral_mosaic.fragment import (
+    Key,
     MapFragment,
     ScaleMatcher,
     ScaleReport,
@@ -28,7 +29,32 @@ from cadastral_mosaic.frame.batch import detect_files
 from cadastral_mosaic.frame.detection import FrameSummary
 from cadastral_mosaic.layout.files import Layout
 from cadastral_mosaic.layout.grid import ConnectionGrid, SeamCheck, Verdict
+from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
 from cadastral_mosaic.workdir import number
+
+Box = tuple[float, float, float, float]  # left, top, right, bottom
+
+
+@dataclass(frozen=True)
+class SeamPlace:
+    """Where two fragments meet on the finished map, and how well.
+
+    ``seam`` is the grid's seam between them, with its check against the
+    layout; fragments that only touch (joined through other seams) have
+    none. ``start`` and ``stop`` are the ends of the seam on the
+    exported PNG (column, row); ``factor`` is the PNG's pixels per
+    pixel of the straightened fragments (the seam's units).
+    """
+
+    first: Key
+    second: Key
+    where: SeamDirection
+    start: tuple[float, float]
+    stop: tuple[float, float]
+    seam: Seam | None = None
+    check: SeamCheck | None = None
+    weak: bool = False
+    factor: float = 1.0
 
 
 @dataclass
@@ -168,6 +194,105 @@ class ArchivePipeline:
             area,
             grid.bends,
         )
+
+    def seam_places(self, run: ArchiveRun) -> list[SeamPlace]:
+        """Return every place where two laid fragments meet on the PNG.
+
+        First the grid's seams, in the order it laid them; then the
+        fragments that touch (no further apart than ``export.contact``)
+        without a seam of their own.
+        """
+        grid = run.grid
+        assert grid is not None, "lay the fragments out first"
+        boxes: dict[Key, Box] = {}
+        for key, (left, top) in grid.placed.items():
+            width, height = grid.laid[key].size
+            boxes[key] = (left, top, left + width, top + height)
+        left_edge = min(box[0] for box in boxes.values())
+        top_edge = min(box[1] for box in boxes.values())
+        factor = 1 / run.scale
+
+        def on_png(column: float, row: float) -> tuple[float, float]:
+            return (column - left_edge) * factor, (row - top_edge) * factor
+
+        weak = EdgeMatcher(self.config).is_weak
+        places = []
+        joined = set()
+        for seam, check in zip(grid.seams, run.verdicts, strict=True):
+            if seam.first not in boxes or seam.second not in boxes:
+                continue
+            start, stop = self._meeting(
+                boxes[seam.first], boxes[seam.second], seam.where
+            )
+            places.append(
+                SeamPlace(
+                    seam.first,
+                    seam.second,
+                    seam.where,
+                    on_png(*start),
+                    on_png(*stop),
+                    seam,
+                    check,
+                    weak(seam),
+                    factor,
+                )
+            )
+            joined.add(frozenset((seam.first, seam.second)))
+        reach = self.config.export.contact * self.config.fragment.sheet_width
+        keys = sorted(boxes)
+        for first in keys:
+            for second in keys:
+                if first == second or frozenset((first, second)) in joined:
+                    continue
+                where = self._touching(boxes[first], boxes[second], reach)
+                if where is None:
+                    continue
+                start, stop = self._meeting(boxes[first], boxes[second], where)
+                places.append(
+                    SeamPlace(
+                        first,
+                        second,
+                        where,
+                        on_png(*start),
+                        on_png(*stop),
+                        factor=factor,
+                    )
+                )
+                joined.add(frozenset((first, second)))
+        return places
+
+    @staticmethod
+    def _touching(
+        first: Box, second: Box, reach: float
+    ) -> SeamDirection | None:
+        """Return where ``second`` touches ``first``, if it does."""
+        left, top, right, bottom = first
+        other_left, other_top, other_right, other_bottom = second
+        if abs(other_left - right) <= reach and (
+            min(bottom, other_bottom) - max(top, other_top) > reach
+        ):
+            return SeamDirection.RIGHT
+        if abs(other_top - bottom) <= reach and (
+            min(right, other_right) - max(left, other_left) > reach
+        ):
+            return SeamDirection.BELOW
+        return None
+
+    @staticmethod
+    def _meeting(
+        first: Box, second: Box, where: SeamDirection
+    ) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Return the ends of the line where two boxes meet."""
+        left, top, right, bottom = first
+        other_left, other_top, other_right, other_bottom = second
+        if where is SeamDirection.RIGHT:
+            column = (right + other_left) / 2
+            return (column, max(top, other_top)), (
+                column,
+                min(bottom, other_bottom),
+            )
+        row = (bottom + other_top) / 2
+        return (max(left, other_left), row), (min(right, other_right), row)
 
     def run(self, name: str) -> ArchiveRun:
         """Run frames, fragments and the grid on an archive.

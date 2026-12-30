@@ -1,5 +1,7 @@
 """Figures for inspecting each stage: frames, ink, mosaic, boundary."""
 
+import itertools
+import textwrap
 from dataclasses import dataclass
 from enum import Enum, auto
 from io import BytesIO
@@ -30,6 +32,9 @@ from cadastral_mosaic.geometry import (
     outward_normal,
 )
 from cadastral_mosaic.labels import label
+from cadastral_mosaic.layout.grid import Verdict
+from cadastral_mosaic.matching import SeamDirection
+from cadastral_mosaic.pipeline import SeamPlace
 from cadastral_mosaic.warping import rectify
 
 
@@ -726,3 +731,205 @@ def first_hits(dark: np.ndarray, side: Side) -> np.ndarray:
     if not side.is_horizontal:
         return np.column_stack([depth, lines])
     return np.column_stack([lines, depth])
+
+
+class SeamPlots:
+    """The seams of the finished map: where they run, and close up."""
+
+    def __init__(self, config: Config = DEFAULT) -> None:
+        """Keep the size of the close-ups."""
+        self.piece = config.plotting.seam_piece
+        self.across = config.plotting.seam_across
+        self.thumbnail = config.plotting.thumbnail
+
+    @staticmethod
+    def colour(place: SeamPlace) -> str:
+        """Return a seam's colour: how much it is to be trusted."""
+        if place.seam is None:
+            return "grey"  # touching, no seam of its own
+        if (
+            place.check is not None
+            and place.check.verdict is Verdict.DISAGREES
+        ):
+            return "red"
+        return "orange" if place.weak else "lime"
+
+    @staticmethod
+    def describe(number: int, place: SeamPlace) -> str:
+        """Return a seam's data in words."""
+
+        def name(key: tuple[int, int]) -> str:
+            turned = f" ({90 * key[1]}°)" if key[1] else ""
+            return f"scan {key[0]}{turned}"
+
+        where = "right of" if place.where is SeamDirection.RIGHT else "below"
+        head = f"{number}. {name(place.second)} {where} {name(place.first)}"
+        seam = place.seam
+        if seam is None:
+            return f"{head}: touching, joined through other seams (not scored)"
+        parts = [
+            f"placed by {label(seam.kind)}"
+            + (" (declared)" if seam.declared else ""),
+            f"score {seam.score:.2f}",
+            f"{seam.crossings} lines crossing matched",
+        ]
+        if seam.chance >= 0:
+            parts.append(f"{seam.chance:.1f} sd beyond chance")
+        parts.append(f"moved {seam.shift * place.factor:.0f} px along")
+        parts.append(
+            f"{seam.residual * place.factor:.1f} px off after mending"
+        )
+        if place.check is not None:
+            parts.append(f"layout: {place.check}")
+        if place.weak:
+            parts.append("WEAK: check by eye")
+        return f"{head}: " + ", ".join(parts)
+
+    def on_map(
+        self, image: Image.Image, place: SeamPlace
+    ) -> tuple[int, int] | None:
+        """Return where along it a seam runs on the map (not transparent).
+
+        The first and last pixel along the seam (rows of one running
+        down, columns of one running across), or None outside the map.
+        """
+        (start_column, start_row), (stop_column, stop_row) = (
+            place.start,
+            place.stop,
+        )
+        if place.where is SeamDirection.RIGHT:
+            column, first = round(start_column), round(start_row)
+            line = (column, first, column + 1, round(stop_row))
+        else:
+            row, first = round(start_row), round(start_column)
+            line = (first, row, round(stop_column), row + 1)
+        alpha = np.asarray(image.crop(line).getchannel("A")).ravel()
+        opaque = np.flatnonzero(alpha)
+        if opaque.size == 0:
+            return None
+        return first + int(opaque[0]), first + int(opaque[-1]) + 1
+
+    def show_overview(
+        self, image: Image.Image, places: list[SeamPlace]
+    ) -> None:
+        """Draw the whole map with its seams, numbered and coloured."""
+        width, height = image.size
+        reduced = image.copy()
+        reduced.thumbnail((self.thumbnail, self.thumbnail))
+        figure, axis = plt.subplots(figsize=(14, 14 * height / width))
+        axis.imshow(reduced, extent=(0, width, height, 0))
+        for number, place in enumerate(places, start=1):
+            span = self.on_map(image, place)
+            if span is None:
+                continue
+            along = [float(value) for value in span]
+            if place.where is SeamDirection.RIGHT:
+                columns, rows = [place.start[0]] * 2, along
+            else:
+                columns, rows = along, [place.start[1]] * 2
+            colour = self.colour(place)
+            axis.plot(
+                columns,
+                rows,
+                color=colour,
+                lw=3,
+                ls="-" if place.seam is not None else "--",
+            )
+            axis.text(
+                sum(columns) / 2,
+                sum(rows) / 2,
+                str(number),
+                color="black",
+                fontsize=11,
+                weight="bold",
+                ha="center",
+                va="center",
+                bbox={"facecolor": colour, "edgecolor": "none", "pad": 2},
+            )
+        axis.set_axis_off()
+        axis.set_title(
+            "seams: green trusted, orange weak, red against the layout, "
+            "grey touching without a seam of its own"
+        )
+        plt.show()
+        plt.close(figure)
+
+    def show(self, image: Image.Image, number: int, place: SeamPlace) -> None:
+        """Draw one seam at full resolution, in pieces along it.
+
+        Only where it runs on the map. A seam running down is cut into
+        pieces of equal length, at most ``seam_piece``, set side by side;
+        one running across into pieces set one below the other. Each
+        piece is ``seam_across`` wide with the seam in its middle (marked
+        by the triangles), one pixel of the map per pixel shown.
+        """
+        span = self.on_map(image, place)
+        if span is None:
+            return
+        first, last = span
+        down = place.where is SeamDirection.RIGHT
+        middle = round(place.start[0] if down else place.start[1])
+        half = self.across // 2
+        count = -(-(last - first) // self.piece)  # rounded up
+        bounds = np.linspace(first, last, count + 1).round().astype(int)
+        pieces = []
+        for start, stop in itertools.pairwise(bounds):
+            box = (
+                (middle - half, start, middle + half, stop)
+                if down
+                else (start, middle - half, stop, middle + half)
+            )
+            piece = image.crop(box).convert("RGBA")
+            background = Image.new("RGBA", piece.size, (225, 225, 225, 255))
+            pieces.append(Image.alpha_composite(background, piece))
+        gap = 24
+        step = 2 * half + gap
+        longest = max(piece.size[1 if down else 0] for piece in pieces)
+        size = (
+            (count * step - gap, longest)
+            if down
+            else (longest, count * step - gap)
+        )
+        canvas = Image.new("RGBA", size, (255, 255, 255, 255))
+        for index, piece in enumerate(pieces):
+            canvas.paste(
+                piece, (index * step, 0) if down else (0, index * step)
+            )
+        dpi = 100
+        # About 7 px per character of the title's font.
+        title = textwrap.fill(self.describe(number, place), size[0] // 7)
+        margin = 22 * (title.count("\n") + 1) + 12
+        figure = plt.figure(
+            figsize=(size[0] / dpi, (size[1] + margin) / dpi), dpi=dpi
+        )
+        axis = figure.add_axes((0, 0, 1, size[1] / (size[1] + margin)))
+        axis.imshow(canvas, interpolation="none")
+        colour = self.colour(place)
+
+        def mark(column: float, row: float, shape: str) -> None:
+            axis.plot(column, row, shape, color=colour, ms=12, mec="black")
+
+        for index, (start, stop) in enumerate(itertools.pairwise(bounds)):
+            centre, length = index * step + half, stop - start
+            if down:
+                mark(centre, 0, "v")
+                mark(centre, length - 1, "^")
+                spot = (index * step + 4, 16)
+            else:
+                mark(0, centre, ">")
+                mark(length - 1, centre, "<")
+                spot = (4, index * step + 16)
+            axis.text(
+                *spot,
+                f"{'rows' if down else 'columns'} {start}-{stop}",
+                fontsize=9,
+                bbox={"facecolor": "white", "alpha": 0.7, "pad": 1},
+            )
+        axis.set_xlim(-0.5, size[0] - 0.5)
+        axis.set_ylim(size[1] - 0.5, -0.5)
+        axis.set_axis_off()
+        figure.text(
+            0.005, 1 - 6 / (size[1] + margin), title, va="top", fontsize=11
+        )
+        plt.show()
+        plt.close(figure)
