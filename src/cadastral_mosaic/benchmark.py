@@ -18,7 +18,10 @@ some sheets, where its frame is. Against them, per archive and in total:
 
 Run::
 
-    python -m cadastral_mosaic.benchmark [layout names] [--output DIR]
+    python -m cadastral_mosaic.benchmark [layouts] [--output DIR] [--edges]
+
+With ``--edges`` each archive's details also get the edge report
+(``edge_report``): every edge against every other, before joining.
 
 Each archive's details (every frame and seam) go to ``DIR/<layout>.json``
 and all scores to ``DIR/summary.json``, so two runs can be compared seam
@@ -31,17 +34,17 @@ import json
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from enum import Enum
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from cadastral_mosaic import workdir
-from cadastral_mosaic.frame_detection import FrameStatus, FrameSummary
-from cadastral_mosaic.grid import Verdict
-from cadastral_mosaic.labels import label
-from cadastral_mosaic.layouts import Layout
+from cadastral_mosaic.edge_report import EdgeReporter, why_unplaced
+from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
+from cadastral_mosaic.labels import label, plain
+from cadastral_mosaic.layout.files import Layout
+from cadastral_mosaic.layout.grid import Verdict
 from cadastral_mosaic.matching import EdgeMatcher, SeamKind
 from cadastral_mosaic.pipeline import ArchivePipeline, ArchiveRun
 from cadastral_mosaic.workdir import number
@@ -93,20 +96,6 @@ def corner_errors(
         distances = np.linalg.norm(np.asarray(summary.frame) - frame, axis=1)
         errors[scan] = float(distances.max())
     return errors
-
-
-def why_unplaced(summary: FrameSummary | None) -> str:
-    """Return why a scan of the layout was not placed, as far as known."""
-    if summary is None:
-        return "not in the archive"
-    if summary.error:
-        return summary.error
-    if summary.frame is None:
-        return f"no frame: {summary.reason}"
-    if not summary.holds_map:
-        return f"frame holds no map colour ({label(summary.status)})"
-    status = label(summary.status)
-    return f"not placed by the grid ({status}: {summary.reason})"
 
 
 def score(run: ArchiveRun, layout_name: str, seconds: float) -> ArchiveScore:
@@ -185,6 +174,12 @@ def details(run: ArchiveRun, archive: ArchiveScore) -> dict[str, Any]:
                     "cover": summary.cover,
                     "frame": summary.frame,
                     "map": summary.is_map,
+                    "tick_period": summary.tick_period,
+                    "ticks_across": summary.ticks_across,
+                    "ticks": {
+                        side: dataclasses.asdict(tick)
+                        for side, tick in summary.ticks.items()
+                    },
                 }
                 for summary in run.summaries
             ],
@@ -196,23 +191,11 @@ def details(run: ArchiveRun, archive: ArchiveScore) -> dict[str, Any]:
                 f"{key[0]},{key[1]}": position
                 for key, position in grid.placed.items()
             },
+            "scales": None
+            if run.scales is None
+            else dataclasses.asdict(run.scales),
         }
     )
-
-
-def plain(value: Any) -> Any:
-    """Return a value with arrays, numbers and enums made JSON-friendly."""
-    if isinstance(value, Enum):
-        return label(value)
-    if isinstance(value, np.ndarray):
-        return np.round(value, 2).tolist()
-    if isinstance(value, np.generic):
-        return value.item()
-    if isinstance(value, dict):
-        return {str(plain(key)): plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return [plain(item) for item in value]
-    return value
 
 
 def totals(scores: list[ArchiveScore]) -> dict[str, Any]:
@@ -326,12 +309,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=workdir.OUTPUTS / "benchmark" / time.strftime("%Y%m%d-%H%M"),
+        default=workdir.OUTPUTS / "benchmark" / time.strftime("%Y%m%d-%H%M%S"),
         help="folder for the results (default: workdir/outputs/benchmark)",
+    )
+    parser.add_argument(
+        "--edges",
+        action="store_true",
+        help="also compare every edge with every other (see diagnose)",
     )
     arguments = parser.parse_args(argv)
     arguments.output.mkdir(parents=True, exist_ok=True)
     pipeline = ArchivePipeline()
+    reporter = EdgeReporter(pipeline.config)
     scores = []
     for path in Layout.files():
         if arguments.layouts and path.stem not in arguments.layouts:
@@ -347,13 +336,21 @@ def main(argv: list[str] | None = None) -> None:
             )
             continue
         start = time.time()
-        run = pipeline.run(layout.directory)
+        run = pipeline.detect(layout.directory)
+        if not run.maps:
+            print(f"{layout.village}: no map frame found, skipped")
+            continue
+        run = pipeline.lay_out(pipeline.straighten(run))
         archive = score(run, path.stem, time.time() - start)
         scores.append(archive)
+        record = details(run, archive)
+        if arguments.edges:
+            edges = reporter.report(run)
+            record["edges"] = plain(dataclasses.asdict(edges))
+            nowhere = ", ".join(str(scan) for scan in edges.nowhere) or "none"
+            print(f"{layout.village}: fits nowhere: {nowhere}")
         result = arguments.output / f"{path.stem}.json"
-        result.write_text(
-            json.dumps(details(run, archive), indent=1, ensure_ascii=False)
-        )
+        result.write_text(json.dumps(record, indent=1, ensure_ascii=False))
         print(f"{layout.village}: done in {archive.seconds:.0f} s", flush=True)
     summed = totals(scores)
     summary = {

@@ -7,8 +7,8 @@ from cadastral_mosaic.benchmark import (
     totals,
     why_unplaced,
 )
-from cadastral_mosaic.frame_detection import FrameStatus, FrameSummary
-from cadastral_mosaic.layouts import Layout
+from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
+from cadastral_mosaic.layout.files import Layout
 
 FRAME = np.array([(10.0, 10.0), (110.0, 10.0), (110.0, 90.0), (10.0, 90.0)])
 

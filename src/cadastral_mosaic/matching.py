@@ -18,7 +18,7 @@ from enum import Enum, auto
 import numpy as np
 
 from cadastral_mosaic.config import DEFAULT, Config
-from cadastral_mosaic.fragment import Key, MapFragment
+from cadastral_mosaic.fragment import FragmentEdge, Key, MapFragment
 from cadastral_mosaic.geometry import Side
 
 
@@ -445,6 +445,35 @@ class EdgeMatcher:
             offset=offset,
             chance=chance,
         )
+
+    def correlation_at(
+        self, first: FragmentEdge, second: FragmentEdge, shift: int
+    ) -> float:
+        """Return two edges' best windowed correlation at one shift.
+
+        The highest of the ink's, the map area's and the map colours'
+        (the mean of the colour channels with a score); -1 if blank.
+        """
+        shifts = np.array([shift])
+
+        def at(first_profile: np.ndarray, second_profile: np.ndarray) -> float:
+            scores, _ = self.scores_at(first_profile, second_profile, shifts)
+            return float(scores[0])
+
+        found = [
+            at(first.profile, second.profile),
+            at(first.area, second.area),
+        ]
+        colours = [
+            at(first_channel, second_channel)
+            for first_channel, second_channel in zip(
+                first.colours, second.colours, strict=True
+            )
+        ]
+        scored = [value for value in colours if value > -1]
+        if scored:
+            found.append(float(np.mean(scored)))
+        return max(found)
 
     def crossing_bonus(self, matched: int) -> float:
         """Return what matched crossings add to a seam's score."""

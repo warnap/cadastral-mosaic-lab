@@ -26,9 +26,9 @@ from scipy import ndimage
 
 from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config import DEFAULT, Config
-from cadastral_mosaic.frame_detection import FrameStatus
+from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side, view_from_side
-from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.warping import coons_grid, sample_image
 
 # The order edges are measured (and ties between cuts broken) in.
@@ -73,6 +73,8 @@ class MapFragment:
     turns: int = 0  # quarter turns clockwise from the scan
     cut: dict[Side, int] = field(default_factory=dict)  # px cut off inside
     edges: dict[Side, FragmentEdge] = field(default_factory=dict)
+    tick_period: float | None = None  # px between scale bar ticks
+    whole_section: bool = False  # its frame holds a whole survey section
     config: Config = field(default=DEFAULT, repr=False, compare=False)
 
     @property
@@ -101,13 +103,15 @@ class MapFragment:
         status: FrameStatus,
         scale: float,
         config: Config = DEFAULT,
+        tick_period: float | None = None,
     ) -> Self:
         """Straighten a sheet's frame and its ink; cut it at inner edges.
 
         A frame of a whole section's proportions becomes exactly the
         sheet size; other frames (flaps) keep their proportions at the
         common ``scale`` (straightened px per scan px). The frame follows
-        its sampled sides (``edges``, if any).
+        its sampled sides (``edges``, if any). The scan's scale bar
+        period (``tick_period``, scan px) is kept as straightened.
         """
         settings = config.fragment
         corners = np.asarray(frame, dtype=float)
@@ -119,12 +123,22 @@ class MapFragment:
         down = (length(0, 3) + length(1, 2)) / 2
         aspect = across / down / settings.section_aspect
         width, height = round(across * scale), round(down * scale)
-        if abs(aspect - 1) <= settings.aspect_match:
+        whole = abs(aspect - 1) <= settings.aspect_match
+        if whole:
             width, height = settings.sheet_width, settings.sheet_height
         grid = coons_grid(corners, edges, width, height)
         colour = sample_image(scan, grid)
         ink = sample_image(InkExtractor(config).layer(scan, paper), grid)
-        return cls(number, status, colour, ink, config=config).trimmed()
+        period = None if tick_period is None else tick_period * width / across
+        return cls(
+            number,
+            status,
+            colour,
+            ink,
+            tick_period=period,
+            whole_section=whole,
+            config=config,
+        ).trimmed()
 
     def measured(self) -> Self:
         """Measure the profiles and crossings of the four edges; in place."""
@@ -167,6 +181,8 @@ class MapFragment:
             np.ascontiguousarray(np.rot90(self.ink, -turns)),
             (self.turns + turns) % 4,
             cut=self.cut,
+            tick_period=self.tick_period,
+            whole_section=self.whole_section,
             config=self.config,
         ).measured()
 
@@ -185,6 +201,10 @@ class MapFragment:
             cut={
                 side: round(depth * factor) for side, depth in self.cut.items()
             },
+            tick_period=None
+            if self.tick_period is None
+            else self.tick_period * factor,
+            whole_section=self.whole_section,
             config=self.config,
         ).measured()
 
@@ -379,3 +399,67 @@ def split_full(
         partial = off > config.fragment.partial or bool(fragment.cut)
         (strips if partial else full).append(fragment)
     return full, strips
+
+
+@dataclass(frozen=True)
+class ScaleReport:
+    """How the fragments' scales were matched to one another."""
+
+    period: float | None  # the scale most fragments share (px per tick)
+    rescaled: dict[int, float]  # strips scaled to it: scan, factor
+    mismatched: list[int]  # whole sections off it: their frame is suspect
+
+
+class ScaleMatcher:
+    """Bring strips to the scale most fragments share, by the scale bar."""
+
+    def __init__(self, config: Config = DEFAULT) -> None:
+        """Keep how close two periods must be to count as one scale."""
+        self.agree = config.fragment.scale_agree
+
+    def match(
+        self, fragments: list[MapFragment]
+    ) -> tuple[list[MapFragment], ScaleReport]:
+        """Return the fragments at one scale, and what was done.
+
+        The winning scale is the largest group of fragments whose scale
+        bar periods lie within ``scale_agree`` of each other (their
+        median). A strip or flap off it was scanned at another
+        resolution: it is scaled to it. A whole section's size is fixed
+        by its frame, so a whole section off it is only reported: its
+        frame is likely wrong (an inner line taken for the frame).
+        """
+        periods = [
+            fragment.tick_period
+            for fragment in fragments
+            if fragment.tick_period is not None
+        ]
+        winner = self.winning_period(periods)
+        if winner is None:
+            return fragments, ScaleReport(None, {}, [])
+        matched, rescaled, mismatched = [], {}, []
+        for fragment in fragments:
+            period = fragment.tick_period
+            if period is None or abs(winner / period - 1) <= self.agree:
+                matched.append(fragment)
+            elif fragment.whole_section:
+                mismatched.append(fragment.number)
+                matched.append(fragment)
+            else:
+                factor = winner / period
+                rescaled[fragment.number] = factor
+                matched.append(fragment.scaled(factor))
+        return matched, ScaleReport(winner, rescaled, mismatched)
+
+    def winning_period(self, periods: list[float]) -> float | None:
+        """Return the median of the largest group of agreeing periods."""
+        best: list[float] = []
+        for candidate in periods:
+            members = [
+                period
+                for period in periods
+                if abs(period / candidate - 1) <= self.agree
+            ]
+            if len(members) > len(best):
+                best = members
+        return float(np.median(best)) if best else None

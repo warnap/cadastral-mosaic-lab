@@ -2,7 +2,7 @@
 #
 # Unless a comment says otherwise, a "share" is a share of the image's
 # shorter side: the working copy's for frame detection, the scan's for
-# full-resolution steps. A file passed to Config.load overrides any subset
+# full-resolution steps. A file passed to load_config overrides any subset
 # of these values.
 
 runtime:
@@ -62,28 +62,45 @@ lines:
 frame:
   min_area: 0.2  # the frame covers at least this share of the sheet's area
   max_angle_off: 20  # degrees a corner may be off a right angle
-  ink_band: 0.0015  # ink within this share of the longer side of a line
-  ink_arm: 0.02  # ... arm length checked at each corner
+  min_map_colour: 0.005  # a map sheet: this share of colour in its frame
+  max_colour_outside: 0.01  # map colour outside the frame: share of its area
+  min_colour_area: 0.0002  # kept colour outside: share of the sheet at least
+  colour_margin: 0.005  # ... grown by this
+
+ink_check:
+  band: 0.0015  # ink within this share of the longer side of a line
+  arm: 0.02  # ... arm length checked at each corner
   corner_band: 0.003  # ... wider band there: corners of bowed paper shift
   min_side_ink: 0.6  # a side needs ink along this share of its length
-  max_ink_gap: 0.25  # ... and no gap longer than this share
+  max_gap: 0.25  # ... and no gap longer than this share
   min_corner_ink: 0.5  # a corner needs ink on this share of both arms
   outer_from: 4  # parallel lines from this many bands beyond a side ...
   outer_step: 8  # ... checked every this many px along it
   outer_rounds: 4  # a side moves out to such a line at most this often
   missing_reach: 0.25  # a missing side is looked for this far in (share of
   # the frame's width across)
+
+bow:
   sample_step: 0.01  # frame sides measured every this share of their length
   sample_trim: 3.0  # ... samples off a smooth curve by more (px) dropped
   corner_move: 3  # ... corners move to where the curves meet, by at most
   # this many lines.full_reach
-  bow_degree: 3  # ... the curve: a polynomial of this degree along the side
+  degree: 3  # ... the curve: a polynomial of this degree along the side
   min_samples: 0.5  # ... fitted when this share of samples is left, else
   # the side stays straight
-  min_map_colour: 0.005  # a map sheet: this share of colour in its frame
-  max_colour_outside: 0.01  # map colour outside the frame: share of its area
-  min_colour_area: 0.0002  # kept colour outside: share of the sheet at least
-  colour_margin: 0.005  # ... grown by this
+
+scale_bar:
+  # The frame's scale bar: ticks every 40 fathoms just outside each side.
+  near: 0.001  # ticks looked for from this share outside the line ...
+  far: 0.006  # ... to this share
+  detrend: 0.017  # ... the profile along the side less its running median
+  # over this share (lettering and stains)
+  shortest: 0.015  # a tick period is at least this share ...
+  longest: 0.08  # ... and at most this share
+  step: 0.1  # px between periods tried
+  harmonics: 4  # a period is scored at this many multiples ...
+  strength: 0.2  # ... by the mean autocorrelation there, at least
+  agree: 0.02  # sides agreeing within this share give the scan's period
 
 fragment:
   sheet_width: 1500  # px of a full sheet's frame width when straightened
@@ -103,6 +120,8 @@ fragment:
   inner_to: 0.8  # ... at most
   blank_colour: 0.003  # beyond it: map colour on at most this share
   blank_ink: 0.04  # ... and ink on at most this share
+  scale_agree: 0.02  # scale bar periods this close (share) are one scale;
+  # strips off the scale most fragments share are scaled to it
 
 matching:
   max_shift: 0.06  # full sheets: shift along a seam at most this share
@@ -131,19 +150,28 @@ grid:
   # crossings decide
   ambiguous: 0.05  # a layout less than this share of its score ahead of
   # the next best is ambiguous
+
+strips:
   min_overlap: 0.4  # a strip overlaps a side by this share of the shorter
-  min_strip_score: 4.0  # a strip: matched crossings beyond chance (sd)
+  min_score: 4.0  # a strip: matched crossings beyond chance (sd)
   fit_size: 0.03  # a strip this close to a side's length may be fitted to
   # its free edge without shift ...
   flush_share: 0.5  # ... or flush with one end of a side, when the shorter
   # of the two is at least this share of the longer
   min_fit_crossings: 5  # ... confirmed by this many matched crossings
   max_overlap_area: 0.05  # placed fragments overlap by this share at most
-  seam_reach: 0.015  # mending: a seam's content disagrees by at most this
-  # share of fragment.sheet_width ...
-  seam_trim: 3.0  # ... crossings off the fitted shift by more (px) dropped
-  seam_tilt: 0.02  # ... the shift changes along the seam by at most this
-  seam_fade: 0.2  # ... and is mended over this share of the sheet width
+
+mending:
+  reach: 0.015  # a seam's content disagrees by at most this share of
+  # fragment.sheet_width ...
+  trim: 3.0  # ... crossings off the fitted shift by more (px) dropped
+  tilt: 0.02  # ... the shift changes along the seam by at most this
+  fade: 0.2  # ... and is mended over this share of the sheet width
+
+edge_report:
+  sheet_chance: 2.5  # two full sheets convince with crossings this far
+  # beyond chance (sd) ...
+  sheet_crossings: 8  # ... or this many matched crossings (and no weak seam)
 
 content:
   # Shares of fragment.sheet_width: parcels are where thin ink lines lie
