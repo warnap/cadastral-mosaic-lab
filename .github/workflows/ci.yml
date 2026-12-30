@@ -20,6 +20,6 @@ jobs:
       - name: Hooks (ruff, file hygiene)
         run: uv run pre-commit run --all-files --show-diff-on-failure
       - name: Types
-        run: uv run mypy src
+        run: uv run mypy src tests
       - name: Tests
         run: uv run pytest

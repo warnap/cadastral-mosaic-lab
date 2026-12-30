@@ -21,7 +21,8 @@ def test_seams_and_flaps_name_the_sides_that_meet() -> None:
 def test_labels_are_the_only_text_of_an_enum() -> None:
     assert label(Corner.TOP_LEFT) == "top left"
     assert parse(FlapSide, "left of") is FlapSide.LEFT_OF
-    assert Side.TOP != "top"  # members are never text
+    text: object = "top"
+    assert text != Side.TOP  # members are never text
 
 
 def test_a_wrong_label_from_a_file_is_refused() -> None:

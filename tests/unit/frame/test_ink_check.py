@@ -1,6 +1,6 @@
 import numpy as np
 
-from cadastral_mosaic.frame.ink_check import InkVerifier
+from cadastral_mosaic.frame.ink_check import InkCheck, InkVerifier
 from cadastral_mosaic.geometry import Side
 
 SIZE = 2000  # the corner arm is 2% of it: 40 px
@@ -21,7 +21,7 @@ def frame_ink(
     return ink
 
 
-def check(corners: np.ndarray, ink: np.ndarray):
+def check(corners: np.ndarray, ink: np.ndarray) -> InkCheck:
     inner = np.ones((SIZE, SIZE), dtype=bool)
     return InkVerifier().verify_with_ink(ink, corners, set(), inner, 1.0)
 

@@ -1,13 +1,14 @@
 """The code names things in words: no single-letter names."""
 
 import ast
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKED = [ROOT / "src", ROOT / "tests"]
 
 
-def bound_names(tree: ast.AST):
+def bound_names(tree: ast.AST) -> Iterator[tuple[int, str]]:
     """Yield (line, name) of every name the code binds."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
