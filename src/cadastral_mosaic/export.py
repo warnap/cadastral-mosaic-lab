@@ -64,7 +64,7 @@ class MapExporter:
         canvas = np.zeros((height, width, 4), dtype=np.uint8)
         owner = np.zeros((height, width), dtype=np.uint8)  # index + 1
         depth = np.zeros((height, width), dtype=np.uint8)  # px from edge
-        fade = self.config.grid.seam_fade * fragment_config.sheet_width
+        fade = self.config.mending.fade * fragment_config.sheet_width
         for index, (key, (left, top)) in enumerate(placed.items(), start=1):
             fragment = laid[key]
             pixels = self._fragment_pixels(fragment, sources[key[0]], factor)

@@ -13,6 +13,11 @@
   YAML file can override any of them.
 - Map fragments are `MapFragment` objects with their four `FragmentEdge`s;
   the layout is a `ConnectionGrid`.
+- Smaller responsibilities: frame detection delegates to `InkVerifier`,
+  `SideFollower` and `ScaleBar`; the connection grid to `LayoutSearch`,
+  `StripPlacer`, `FlapPlacer` and `SeamMender`. Each reads its own
+  configuration section (`ink_check`, `bow`, `scale_bar`, `grid`,
+  `strips`, `mending`).
 - Layout files moved out of the package into the local `workdir/layouts/`.
 - Sides, corners, frame statuses, side sources, seam directions, seam
   kinds and flap sides are enums with `auto()` values instead of bare

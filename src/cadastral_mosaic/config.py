@@ -91,38 +91,56 @@ class LineConfig:
 
 @dataclass(frozen=True)
 class FrameConfig:
-    """Frame checks, ink verification and bowed sides."""
+    """Frame checks and map colour in and outside the frame."""
 
     min_area: float
     max_angle_off: float
-    ink_band: float
-    ink_arm: float
+    min_map_colour: float
+    max_colour_outside: float
+    min_colour_area: float
+    colour_margin: float
+
+
+@dataclass(frozen=True)
+class InkCheckConfig:
+    """Checking a frame against the ink; outer and missing sides."""
+
+    band: float
+    arm: float
     corner_band: float
     min_side_ink: float
-    max_ink_gap: float
+    max_gap: float
     min_corner_ink: float
     outer_from: int
     outer_step: int
     outer_rounds: int
     missing_reach: float
+
+
+@dataclass(frozen=True)
+class BowConfig:
+    """Following the bowed sides of old paper."""
+
     sample_step: float
     sample_trim: float
     corner_move: float
-    bow_degree: int
+    degree: int
     min_samples: float
-    min_map_colour: float
-    max_colour_outside: float
-    min_colour_area: float
-    colour_margin: float
-    tick_near: float
-    tick_far: float
-    tick_detrend: float
-    tick_shortest: float
-    tick_longest: float
-    tick_step: float
-    tick_harmonics: int
-    tick_strength: float
-    tick_agree: float
+
+
+@dataclass(frozen=True)
+class ScaleBarConfig:
+    """Measuring the period of the frame's scale bar ticks."""
+
+    near: float
+    far: float
+    detrend: float
+    shortest: float
+    longest: float
+    step: float
+    harmonics: int
+    strength: float
+    agree: float
 
 
 @dataclass(frozen=True)
@@ -173,7 +191,7 @@ class MatchingConfig:
 
 @dataclass(frozen=True)
 class GridConfig:
-    """Laying fragments out on the grid, adding strips, mending seams."""
+    """Searching the layout of full sheets on the grid of sections."""
 
     baseline: float
     turn_cost: float
@@ -182,16 +200,28 @@ class GridConfig:
     half_chance: float
     tie: float
     ambiguous: float
+
+
+@dataclass(frozen=True)
+class StripsConfig:
+    """Adding strips and attached flaps to the laid-out sheets."""
+
     min_overlap: float
-    min_strip_score: float
+    min_score: float
     fit_size: float
     flush_share: float
     min_fit_crossings: int
     max_overlap_area: float
-    seam_reach: float
-    seam_trim: float
-    seam_tilt: float
-    seam_fade: float
+
+
+@dataclass(frozen=True)
+class MendingConfig:
+    """Mending seams: lining their content up by bending the fragments."""
+
+    reach: float
+    trim: float
+    tilt: float
+    fade: float
 
 
 @dataclass(frozen=True)
@@ -260,9 +290,14 @@ class Config:
     ink: InkConfig
     lines: LineConfig
     frame: FrameConfig
+    ink_check: InkCheckConfig
+    bow: BowConfig
+    scale_bar: ScaleBarConfig
     fragment: FragmentConfig
     matching: MatchingConfig
     grid: GridConfig
+    strips: StripsConfig
+    mending: MendingConfig
     content: ContentConfig
     boundary: BoundaryConfig
     export: ExportConfig

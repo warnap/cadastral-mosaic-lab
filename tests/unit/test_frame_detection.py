@@ -222,7 +222,7 @@ def test_a_side_with_a_long_stretch_without_ink_is_reported():
     result = detect(image)
     assert result.status == FrameStatus.AMBIGUOUS
     assert "side top" in result.reason
-    assert result.ink_check.sides[Side.TOP].gap > DEFAULT.frame.max_ink_gap
+    assert result.ink_check.sides[Side.TOP].gap > DEFAULT.ink_check.max_gap
 
 
 def test_corners_where_the_lines_do_not_meet_are_reported():
@@ -231,7 +231,7 @@ def test_corners_where_the_lines_do_not_meet_are_reported():
     assert result.status == FrameStatus.AMBIGUOUS
     assert "corner" in result.reason
     assert max(result.ink_check.corners.values()) < (
-        DEFAULT.frame.min_corner_ink
+        DEFAULT.ink_check.min_corner_ink
     )
 
 

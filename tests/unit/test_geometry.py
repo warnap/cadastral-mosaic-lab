@@ -1,9 +1,9 @@
 import pytest
 
 from cadastral_mosaic.geometry import Corner, Side
-from cadastral_mosaic.grid import FlapSide
 from cadastral_mosaic.labels import label, parse
 from cadastral_mosaic.matching import SeamDirection
+from cadastral_mosaic.strips import FlapSide
 
 
 def test_sides_know_their_neighbours() -> None:

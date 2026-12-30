@@ -30,23 +30,22 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+from cadastral_mosaic.bowed_sides import SideFollower
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.geometry import (
-    CORNERS,
     SIDES,
-    Corner,
     Line,
     Side,
     corners_of,
     normal_of,
-    offsets_across,
-    outward_normal,
     pixels,
     polygon_mask,
 )
 from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.ink_verification import InkCheck, InkVerifier
 from cadastral_mosaic.labels import label
 from cadastral_mosaic.line_detection import LineCandidate, LineDetector
+from cadastral_mosaic.scale_bar import ScaleBar, TickPeriod
 from cadastral_mosaic.scan import ScanPreparer, WorkCopy
 
 
@@ -65,32 +64,6 @@ class SideSource(Enum):
     LINE = auto()  # a line of the ink (Hough, refined on the scan)
     EDGE = auto()  # no line: along the sheet's edge
     INK = auto()  # along the sheet's edge, found in the extracted ink
-
-
-@dataclass(frozen=True)
-class SideInk:
-    """How well a frame side is inked."""
-
-    support: float  # share of its length with ink
-    gap: float  # its longest stretch without ink (share of the length)
-
-
-@dataclass(frozen=True)
-class TickPeriod:
-    """The scale bar along one frame side: its period and how clear."""
-
-    period: float | None  # scan px between ticks
-    strength: float  # mean autocorrelation at the period's multiples
-
-
-@dataclass(frozen=True)
-class InkCheck:
-    """The frame checked against the extracted ink."""
-
-    sides: dict[Side, SideInk]
-    corners: dict[Corner, float]  # share of ink on the weaker arm
-    outer: dict[Side, float | None]  # distance to an inked line beyond
-    problems: list[str]
 
 
 @dataclass
@@ -138,6 +111,15 @@ class FrameResult:
     holds_map: bool = False
     ticks: dict[Side, TickPeriod] = field(default_factory=dict)
     tick_period: float | None = None  # the scan's, where sides agree
+
+    @property
+    def along_edge(self) -> set[Side]:
+        """Return the sides that run along the sheet's edge (no line)."""
+        return {
+            side
+            for side, source in self.how.items()
+            if source == SideSource.EDGE
+        }
 
     @property
     def paper(self) -> np.ndarray:
@@ -211,12 +193,12 @@ class FrameDetector:
         self.config = config.frame
         self.edge = config.scan.edge
         self.min_cover = config.lines.min_cover
-        self.full_reach = config.lines.full_reach
-        self.profile_ends = config.fragment.profile_ends
-        self.peak = config.lines.peak
         self.preparer = ScanPreparer(config)
         self.lines = LineDetector(config)
         self.inks = InkExtractor(config)
+        self.verifier = InkVerifier(config)
+        self.follower = SideFollower(config)
+        self.scale_bar = ScaleBar(config)
 
     def detect(self, scan: np.ndarray) -> FrameResult:
         """Run all steps on one scan.
@@ -251,8 +233,8 @@ class FrameDetector:
         scale = work.scale
         darkness = self.inks.darkness(scan, work.paper)
         lines = self.at_full_resolution(darkness, found, scale)
-        from_ink = self.missing_from_ink(
-            ink, darkness, lines, result.how, work.inner, scale
+        from_ink = self.verifier.missing_from_ink(
+            ink, darkness, lines, result.along_edge, work.inner, scale
         )
         for side, share in from_ink.items():
             result.how[side] = SideSource.INK
@@ -268,21 +250,23 @@ class FrameDetector:
                 else ""
             )
             result.confidence = min(result.cover.values())
-        result.moved = self.take_outer_lines(
-            ink, darkness, lines, result.how, work.inner, scale
+        result.moved = self.verifier.take_outer_lines(
+            ink, darkness, lines, result.along_edge, work.inner, scale
         )
         frame = corners_of(lines)
         if frame is None:
             assert found.corners is not None
             frame = found.corners / scale
-        frame, result.edges = self.sample_sides(darkness, frame, result.how)
+        frame, result.edges = self.follower.sample_sides(
+            darkness, frame, result.along_edge
+        )
         del darkness
         result.corners = frame * scale
-        result.ink_check = self.verify_with_ink(
-            ink, frame, result.how, work.inner, scale
+        result.ink_check = self.verifier.verify_with_ink(
+            ink, frame, result.along_edge, work.inner, scale
         )
-        result.ticks = self.tick_periods(ink, frame, result.how)
-        result.tick_period = self.scan_tick_period(result.ticks)
+        result.ticks = self.scale_bar.periods(ink, frame, result.along_edge)
+        result.tick_period = self.scale_bar.scan_period(result.ticks)
         del ink
         for problem in result.ink_check.problems:
             result.add_reason(problem)
@@ -437,499 +421,6 @@ class FrameDetector:
                 line = self.lines.refine_on_scan(darkness, line, start, stop)
             lines[side] = line
         return lines
-
-    def _bands(self, ink: np.ndarray) -> tuple[float, float]:
-        """Return the px bands around a side and around a corner's arms."""
-        band = max(1.5, self.config.ink_band * max(ink.shape))
-        corner_band = max(3.0, self.config.corner_band * max(ink.shape))
-        return band, corner_band
-
-    def _inked_rows(
-        self,
-        ink: np.ndarray,
-        centres: np.ndarray,
-        normal: np.ndarray,
-        band: float,
-        inner: np.ndarray,
-        scale: float,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Return for points (scan px) if they lie on the sheet, and inked.
-
-        A point is inked when ink lies within ``band`` px along the normal.
-        """
-        sheet = inner.astype(np.float32)
-        on_sheet = (
-            ndimage.map_coordinates(
-                sheet,
-                [centres[:, 1] * scale, centres[:, 0] * scale],
-                order=0,
-                cval=0,
-            )
-            > 0.5
-        )
-        across = offsets_across(band)
-        columns = centres[:, 0:1] + across * normal[0]
-        rows = centres[:, 1:2] + across * normal[1]
-        values = ndimage.map_coordinates(ink, [rows, columns], order=0, cval=0)
-        return on_sheet, self.inks.counted(values.max(axis=1)) & on_sheet
-
-    def missing_from_ink(
-        self,
-        ink: np.ndarray,
-        darkness: np.ndarray,
-        lines: dict[Side, Line],
-        how: dict[Side, SideSource],
-        inner: np.ndarray,
-        scale: float,
-    ) -> dict[Side, float]:
-        """Look for the frame line of each side along the sheet's edge.
-
-        From the sheet's edge inwards (up to ``missing_reach`` of the
-        frame's width across), parallel to the side, the first line inked
-        along ``min_side_ink`` of the side (on the sheet) is taken, then
-        fitted again on the scan. Return the sides found with their share
-        of ink; ``lines`` is updated in place.
-        """
-        corners = corners_of(lines)
-        if corners is None:
-            return {}
-        band, _ = self._bands(ink)
-        found = {}
-        for side in SIDES:
-            first, second = side.corners
-            if how[side] != SideSource.EDGE:
-                continue
-            start, stop = corners[first], corners[second]
-            length = float(np.linalg.norm(stop - start))
-            direction = (stop - start) / length
-            inwards = -outward_normal(corners, side)
-            far = lines[side.opposite].point
-            width = abs((far - start) @ inwards)
-            steps = np.arange(
-                0.1 * length, 0.9 * length, self.config.outer_step
-            )
-            base = start + steps[:, None] * direction
-            for offset in np.arange(0, self.config.missing_reach * width, 1.0):
-                _, inked = self._inked_rows(
-                    ink, base + offset * inwards, inwards, band, inner, scale
-                )
-                share = float(inked.mean())
-                if share >= self.config.min_side_ink:
-                    line = Line(start + offset * inwards, direction)
-                    along = sorted((start @ direction, stop @ direction))
-                    lines[side] = self.lines.refine_on_scan(
-                        darkness, line, *along
-                    )
-                    found[side] = share
-                    break
-        return found
-
-    def outer_line(
-        self,
-        ink: np.ndarray,
-        frame: np.ndarray,
-        side: Side,
-        band: float,
-        inner: np.ndarray,
-        scale: float,
-    ) -> float | None:
-        """Return the distance to a parallel inked line beyond a side.
-
-        Lines parallel to the side, from ``outer_from`` bands beyond it
-        out to the edge of the sheet, are checked like the side itself
-        (every ``outer_step`` px); one inked along ``min_side_ink`` of the
-        length means the frame may lie further out (an inner line taken
-        for the frame, or a second line such as a signature rule).
-        """
-        first, second = side.corners
-        start, stop = frame[first], frame[second]
-        length = float(np.linalg.norm(stop - start))
-        direction = (stop - start) / length
-        outwards = outward_normal(frame, side)
-        steps = np.arange(0.1 * length, 0.9 * length, self.config.outer_step)
-        base = start + steps[:, None] * direction
-        for offset in np.arange(
-            self.config.outer_from * band, max(ink.shape), 1.0
-        ):
-            on_sheet, inked = self._inked_rows(
-                ink, base + offset * outwards, outwards, band, inner, scale
-            )
-            if on_sheet.mean() < 0.5:  # beyond the paper
-                break
-            if inked.mean() >= self.config.min_side_ink:
-                return float(offset)
-        return None
-
-    def take_outer_lines(
-        self,
-        ink: np.ndarray,
-        darkness: np.ndarray,
-        lines: dict[Side, Line],
-        how: dict[Side, SideSource],
-        inner: np.ndarray,
-        scale: float,
-    ) -> dict[Side, float]:
-        """Move sides out to the inked lines the frame runs on to; in place.
-
-        A parallel inked line beyond a side (outer_line) becomes the side
-        when, fitted again on the scan, it is inked along ``min_side_ink``
-        of its length and both neighbouring sides run on to it (an inner
-        line was taken for the frame). A rule under the frame (signatures)
-        is not met by the sides and stays out. One side moves per round,
-        then all are looked at again (``outer_rounds`` at most). Return the
-        sides moved and by how far (px).
-        """
-        band, corner_band = self._bands(ink)
-        enough = self.config.min_side_ink
-        moved: dict[Side, float] = {}
-        for _ in range(self.config.outer_rounds):
-            frame = corners_of(lines)
-            if frame is None:
-                break
-            for side in SIDES:
-                first, second = side.corners
-                if how[side] == SideSource.EDGE:
-                    continue
-                distance = self.outer_line(
-                    ink, frame, side, band, inner, scale
-                )
-                if distance is None:
-                    continue
-                line = lines[side]
-                outwards = line.normal
-                middle = (frame[first] + frame[second]) / 2
-                if middle @ outwards < frame.mean(axis=0) @ outwards:
-                    outwards = -outwards
-                along = sorted(line.along(frame[[first, second]]))
-                moved_line = Line(
-                    np.asarray(line.point) + distance * outwards,
-                    line.direction,
-                )
-                trial = dict(lines)
-                trial[side] = self.lines.refine_on_scan(
-                    darkness, moved_line, *along
-                )
-                new = corners_of(trial)
-                if new is None:
-                    continue
-                side_ink = self.inks.inked_along(
-                    ink, new[first], new[second], band
-                )
-                reached = all(
-                    self.inks.inked_along(
-                        ink, frame[corner], new[corner], corner_band
-                    ).mean()
-                    >= enough
-                    for corner in (first, second)
-                )
-                if side_ink.mean() >= enough and reached:
-                    lines.update(trial)
-                    moved[side] = moved.get(side, 0.0) + distance
-                    break
-            else:
-                break
-        return moved
-
-    def sample_sides(
-        self,
-        darkness: np.ndarray,
-        frame: np.ndarray,
-        how: dict[Side, SideSource],
-    ) -> tuple[np.ndarray, dict[Side, np.ndarray]]:
-        """Measure how each frame side runs on the scan.
-
-        Old paper bows: a side is not quite straight. Every
-        ``sample_step`` of its length a profile of darkness across it
-        gives the ink peak's offset from the straight side; a polynomial
-        of ``bow_degree`` follows the offsets (bow). Along the sheet's
-        edge the side stays straight. The corners are where the ends of
-        neighbouring curves meet (their tangents). Return the corners and
-        per side its points (scan px) from its first corner to its second.
-        """
-        reach = self.full_reach * min(darkness.shape)
-        count = max(2, round(1 / self.config.sample_step))
-        curves = {}
-        for side in SIDES:
-            first, second = side.corners
-            start, stop = frame[first], frame[second]
-            length = max(float(np.linalg.norm(stop - start)), 1.0)
-            direction = (stop - start) / length
-            normal = normal_of(direction)
-            bow = np.zeros(self.config.bow_degree + 1)
-            if how[side] != SideSource.EDGE:
-                bow = self.bow(darkness, start, direction, length, count)
-            curves[side] = (start, direction, normal, length, bow)
-
-        def point(side: Side, along: float) -> np.ndarray:
-            start, direction, normal, length, bow = curves[side]
-            offset = np.polyval(bow, along / length)
-            return start + along * direction + offset * normal
-
-        def tangent(side: Side, along: float) -> np.ndarray:
-            _, direction, normal, length, bow = curves[side]
-            slope = np.polyval(np.polyder(bow), along / length) / length
-            turned = direction + slope * normal
-            return turned / np.linalg.norm(turned)
-
-        corners = np.array(frame, dtype=float)
-        # Corner i is where the side before it ends and the next begins.
-        neighbours = [(SIDES[index - 1], SIDES[index]) for index in range(4)]
-        for index, (before, after) in enumerate(neighbours):
-            end = curves[before][3]
-            met = Line(point(before, end), tangent(before, end)).meet(
-                Line(point(after, 0.0), tangent(after, 0.0))
-            )
-            if met is None:
-                continue
-            if (
-                np.linalg.norm(met - frame[index])
-                <= self.config.corner_move * reach
-            ):
-                corners[index] = met
-        sides = {}
-        for side in SIDES:
-            first, second = side.corners
-            start, direction, _, _, _ = curves[side]
-            begin = (corners[first] - start) @ direction
-            end = (corners[second] - start) @ direction
-            positions = np.linspace(begin, end, count + 1)
-            points = np.array([point(side, along) for along in positions])
-            points[0], points[-1] = corners[first], corners[second]
-            sides[side] = points
-        return corners, sides
-
-    def bow(
-        self,
-        darkness: np.ndarray,
-        start: np.ndarray,
-        direction: np.ndarray,
-        length: float,
-        count: int,
-    ) -> np.ndarray:
-        """Fit how a side bows off its straight line (see sample_sides).
-
-        Each sample averages profiles over its step along the side; the
-        peak's offset is found to a sub-pixel (at least ``peak`` above the
-        profile's median). Samples further than ``sample_trim`` from the
-        curve are dropped (a neighbouring line caught); with fewer than
-        ``min_samples`` left the side stays straight. Return polynomial
-        coefficients of the offset (px) over the share of the length.
-        """
-        reach = self.full_reach * min(darkness.shape)
-        normal = normal_of(direction)
-        across = np.arange(-reach, reach + 0.5, 0.5)
-        positions = np.linspace(0, length, count + 1)[1:-1]
-        step = length / count
-        along = positions[:, None] + np.arange(-step / 2, step / 2, 2.0)
-        base = start + along[..., None] * direction
-        columns = base[..., 0:1] + across * normal[0]
-        rows = base[..., 1:2] + across * normal[1]
-        profile = ndimage.map_coordinates(
-            darkness, [rows, columns], order=1, mode="nearest"
-        ).mean(axis=1)
-        best = profile.argmax(axis=1)
-        offset = across[best].astype(float)
-        inside = (best > 0) & (best < across.size - 1)
-        index = np.flatnonzero(inside)
-        before = profile[index, best[index] - 1]
-        middle = profile[index, best[index]]
-        after = profile[index, best[index] + 1]
-        curvature = before - 2 * middle + after
-        shift = np.where(
-            curvature < 0, 0.5 * (before - after) / curvature, 0.0
-        )
-        offset[index] += 0.5 * np.clip(shift, -1, 1)  # across steps of 0.5 px
-        level = np.median(profile, axis=1)
-        good = inside & (profile.max(axis=1) - level > self.peak)
-        share = positions / length
-        straight = np.zeros(self.config.bow_degree + 1)
-        least = self.config.min_samples * positions.size
-        trim = self.config.sample_trim
-        if good.sum() < least:
-            return straight
-        # The straight side as the first guess, then the curve itself.
-        keep = good & (np.abs(offset - np.median(offset[good])) <= 2 * trim)
-        for _ in range(3):
-            if keep.sum() < least:
-                return straight
-            bow = np.polyfit(share[keep], offset[keep], self.config.bow_degree)
-            keep = good & (np.abs(offset - np.polyval(bow, share)) <= trim)
-        if keep.sum() < least:
-            return straight
-        return np.polyfit(share[keep], offset[keep], self.config.bow_degree)
-
-    def verify_with_ink(
-        self,
-        ink: np.ndarray,
-        frame: np.ndarray,
-        how: dict[Side, SideSource],
-        inner: np.ndarray,
-        scale: float,
-    ) -> InkCheck:
-        """Check the frame's sides and corners against the extracted ink.
-
-        A side: the share of its length (corner to corner) with ink within
-        ``ink_band``, and its longest gap. A corner: the share of ink on
-        each of its two arms (``ink_arm`` of the longer side, within the
-        wider ``corner_band``); the weaker arm counts. Sides along the
-        sheet's edge are not checked; parallel lines beyond a side are
-        looked for only on the sheet without its edge (``inner``).
-        """
-        band, corner_band = self._bands(ink)
-        arm = self.config.ink_arm * max(ink.shape)
-        sides: dict[Side, SideInk] = {}
-        for side in SIDES:
-            first, second = side.corners
-            if how[side] == SideSource.EDGE:
-                continue
-            inked = self.inks.inked_along(
-                ink, frame[first], frame[second], band
-            )
-            gaps = np.diff(np.flatnonzero(np.r_[True, inked, True])) - 1
-            sides[side] = SideInk(
-                support=float(inked.mean()) if inked.size else 0.0,
-                gap=float(gaps.max() / max(inked.size, 1)),
-            )
-        corners: dict[Corner, float] = {}
-        for index, name in enumerate(CORNERS):
-            if any(how[side] == SideSource.EDGE for side in name.sides):
-                continue
-            point = frame[index]
-            shares = []
-            for neighbour in (frame[index - 1], frame[(index + 1) % 4]):
-                towards = (neighbour - point) / np.linalg.norm(
-                    neighbour - point
-                )
-                inked = self.inks.inked_along(
-                    ink, point, point + arm * towards, corner_band
-                )
-                shares.append(float(inked.mean()) if inked.size else 0.0)
-            corners[name] = min(shares)
-        outer = {
-            side: self.outer_line(ink, frame, side, band, inner, scale)
-            for side, check in sides.items()
-            if check.support >= self.config.min_side_ink
-        }
-        problems = (
-            [
-                f"side {label(side)} inked {check.support:.0%}"
-                for side, check in sides.items()
-                if not self.side_is_inked(check)
-            ]
-            + [
-                f"corner {label(name)} inked {share:.0%}"
-                for name, share in corners.items()
-                if share < self.config.min_corner_ink
-            ]
-            + [
-                f"outer line {distance:.0f} px beyond side {label(side)}"
-                for side, distance in outer.items()
-                if distance is not None
-            ]
-        )
-        return InkCheck(sides, corners, outer, problems)
-
-    def tick_periods(
-        self, ink: np.ndarray, frame: np.ndarray, how: dict[Side, SideSource]
-    ) -> dict[Side, TickPeriod]:
-        """Measure the scale bar's period along each side with a line.
-
-        The frame carries ticks every 40 fathoms just outside each side.
-        Along the side, the share of ink across a band from ``tick_near``
-        to ``tick_far`` outside the line (less its running median: stains
-        and lettering) rises at every tick; the period is the one whose
-        first ``tick_harmonics`` multiples the profile's autocorrelation
-        agrees with best, to ``tick_step`` px.
-        """
-        return {
-            side: self._period(self._tick_profile(ink, frame, side), ink)
-            for side in SIDES
-            if how[side] != SideSource.EDGE
-        }
-
-    def _tick_profile(
-        self, ink: np.ndarray, frame: np.ndarray, side: Side
-    ) -> np.ndarray:
-        """Return the ink across the tick band along a side, detrended."""
-        settings = self.config
-        short = min(ink.shape)
-        first, second = side.corners
-        start, stop = frame[first], frame[second]
-        length = float(np.linalg.norm(stop - start))
-        direction = (stop - start) / length
-        outwards = outward_normal(frame, side)
-        along = np.arange(0, length)
-        offsets = np.arange(
-            round(settings.tick_near * short),
-            round(settings.tick_far * short) + 1,
-        )
-        columns = (
-            start[0] + along[:, None] * direction[0] + offsets * outwards[0]
-        )
-        rows = start[1] + along[:, None] * direction[1] + offsets * outwards[1]
-        band = ndimage.map_coordinates(ink, [rows, columns], order=1, cval=0)
-        profile = self.inks.counted(band).mean(axis=1)
-        window = max(3, round(settings.tick_detrend * short) | 1)
-        profile = profile - ndimage.median_filter(profile, window)
-        ends = round(self.profile_ends * length)
-        profile[:ends] = profile[-ends:] = 0
-        return profile - profile.mean()
-
-    def _period(self, profile: np.ndarray, ink: np.ndarray) -> TickPeriod:
-        """Return the period a profile repeats with, and how clearly."""
-        settings = self.config
-        correlation = np.correlate(profile, profile, "full")[
-            profile.size - 1 :
-        ]
-        if correlation[0] <= 0:
-            return TickPeriod(None, 0.0)
-        correlation = correlation / correlation[0]
-        short = min(ink.shape)
-        periods = np.arange(
-            settings.tick_shortest * short,
-            settings.tick_longest * short,
-            settings.tick_step,
-        )
-        multiples = periods[:, None] * np.arange(
-            1, settings.tick_harmonics + 1
-        )
-        fits = multiples[:, -1] < correlation.size - 1
-        if not fits.any():
-            return TickPeriod(None, 0.0)
-        lags = np.arange(correlation.size)
-        scores = np.interp(multiples[fits], lags, correlation).mean(axis=1)
-        best = int(np.argmax(scores))
-        return TickPeriod(float(periods[fits][best]), float(scores[best]))
-
-    def scan_tick_period(self, ticks: dict[Side, TickPeriod]) -> float | None:
-        """Return the scan's tick period: the median of agreeing sides.
-
-        Sides scoring at least ``tick_strength`` vote; the largest group
-        within ``tick_agree`` of each other, of two sides or more, wins.
-        """
-        strong = [
-            tick.period
-            for tick in ticks.values()
-            if tick.period is not None
-            and tick.strength >= self.config.tick_strength
-        ]
-        best: list[float] = []
-        for candidate in strong:
-            members = [
-                period
-                for period in strong
-                if abs(period / candidate - 1) <= self.config.tick_agree
-            ]
-            if len(members) > len(best):
-                best = members
-        return float(np.median(best)) if len(best) >= 2 else None
-
-    def side_is_inked(self, check: SideInk) -> bool:
-        """Whether a side is inked along enough of it without long gaps."""
-        return (
-            check.support >= self.config.min_side_ink
-            and check.gap <= self.config.max_ink_gap
-        )
 
     def colour_outside(
         self, colour: np.ndarray, corners: np.ndarray, sheet: np.ndarray

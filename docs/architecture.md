@@ -1,7 +1,8 @@
 # Architecture
 
 The package `cadastral_mosaic` is a pipeline of stages. Each stage is a
-class built from one `Config` (see `config.yaml`), so a run is fully
+class built from one `Config` (see `config.yaml`, one section per
+class), so a run is fully
 described by its parameters, and each returns plain data the next stage
 takes.
 
@@ -30,10 +31,16 @@ flowchart LR
 | `scan` | `ScanPreparer` → `WorkCopy` | Working copy, scanner background, paper colour and area, dark pixels. |
 | `ink_extraction` | `InkExtractor` → `InkSteps` | The ink layer (black top-hat without hue); checks if a line is inked. |
 | `line_detection` | `LineDetector`, `LineCandidate` | Hough segments, grouping per side, choice, refinement on the scan. |
-| `frame_detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | The frame: found, refined, moved out, bowed, verified; parallel runs. |
+| `frame_detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | The frame: found on the working copy, refined on the scan, the stages below combined; parallel runs. |
+| `ink_verification` | `InkVerifier` → `InkCheck` | Sides and corners checked in the ink; outer lines taken, missing sides found. |
+| `bowed_sides` | `SideFollower` | Each side followed along the paper's bow; corners where the curves meet. |
+| `scale_bar` | `ScaleBar` → `TickPeriod` | The period of the frame's scale bar ticks per side and per scan. |
 | `fragment` | `MapFragment`, `FragmentEdge` | A straightened sheet or strip; turned, scaled, trimmed at inner edges; edge profiles and crossings. |
 | `matching` | `EdgeMatcher` → `Seam` | Windowed profile correlation, crossing matches, beyond-chance score. |
-| `grid` | `ConnectionGrid` | Declared connections, beam search on the section grid, strips, attached flaps, seam mending, reports. |
+| `grid` | `ConnectionGrid` | Declared connections and the stages below in order; placement report, check against a layout. |
+| `grid_search` | `LayoutSearch` → `SearchResult` | Full sheets laid out on the section grid by a beam search. |
+| `strips` | `StripPlacer`, `FlapPlacer` | Strips added where their crossings run on or flush with an edge; declared flaps. |
+| `mending` | `SeamMender` | Seams mended by bending the fragments near them. |
 | `content` | `MapContent` → `VillageArea` | The map's content on the mosaic; the village boundary closed. |
 | `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
 | `plotting` | `FramePlots`, `MosaicPlots` | All figures; no other module imports matplotlib. |
