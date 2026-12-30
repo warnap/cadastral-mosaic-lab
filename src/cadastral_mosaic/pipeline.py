@@ -23,7 +23,8 @@ from cadastral_mosaic.fragment import (
     ScaleReport,
     median_frame_width,
 )
-from cadastral_mosaic.frame.detection import FrameSummary, detect_files
+from cadastral_mosaic.frame.batch import detect_files
+from cadastral_mosaic.frame.detection import FrameSummary
 from cadastral_mosaic.layout.files import Layout
 from cadastral_mosaic.layout.grid import ConnectionGrid, SeamCheck, Verdict
 from cadastral_mosaic.workdir import number

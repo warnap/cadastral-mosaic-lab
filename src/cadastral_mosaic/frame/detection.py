@@ -21,10 +21,8 @@
    the frame not touching the sheet's edge (a colour chart) are kept.
 """
 
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -443,65 +441,3 @@ class FrameDetector:
         keep[0] = False
         keep[touching] = False
         return keep[labels]
-
-
-def detect_file(
-    path: str,
-    name: str,
-    config: Config = DEFAULT,
-    folder: str | None = None,
-    figures: bool = True,
-) -> FrameSummary:
-    """Detect the frame on one scan file; return it in brief.
-
-    For a worker process: with ``figures``, the overview and corner
-    figures are drawn as JPEG thumbnails (and saved full size as PNG in
-    ``folder``, if given). A scan that cannot be analysed returns its
-    error.
-    """
-    with Image.open(path) as opened:
-        scan = np.asarray(opened.convert("RGB"))
-    try:
-        result = FrameDetector(config).detect(scan)
-    except ValueError as error:
-        return FrameSummary(name=name, error=str(error))
-    summary = result.summary(name)
-    if figures:
-        from cadastral_mosaic import plotting
-
-        drawn = plotting.FramePlots(config).render(scan, result, name, folder)
-        summary.figures, summary.files = drawn
-    return summary
-
-
-def detect_files(
-    paths: list[Any],
-    names: list[str],
-    config: Config = DEFAULT,
-    folder: Any = None,
-    figures: bool = True,
-) -> Iterator[FrameSummary]:
-    """Detect frames on scan files in parallel processes; yield in order.
-
-    See detect_file; ``runtime.workers`` processes at once (memory bounds
-    it).
-    """
-    import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor
-
-    context = multiprocessing.get_context("spawn")
-    workers = config.runtime.workers
-    with ProcessPoolExecutor(workers, mp_context=context) as pool:
-        futures = [
-            pool.submit(
-                detect_file,
-                str(path),
-                name,
-                config,
-                folder and str(folder),
-                figures,
-            )
-            for path, name in zip(paths, names, strict=True)
-        ]
-        for future in futures:
-            yield future.result()
