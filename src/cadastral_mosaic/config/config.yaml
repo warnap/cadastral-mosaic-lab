@@ -2,7 +2,7 @@
 #
 # Unless a comment says otherwise, a "share" is a share of the image's
 # shorter side: the working copy's for frame detection, the scan's for
-# full-resolution steps. A file passed to Config.load overrides any subset
+# full-resolution steps. A file passed to load_config overrides any subset
 # of these values.
 
 runtime:

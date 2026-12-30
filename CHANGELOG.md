@@ -19,6 +19,9 @@
   configuration section (`ink_check`, `bow`, `scale_bar`, `grid`,
   `strips`, `mending`).
 - Layout files moved out of the package into the local `workdir/layouts/`.
+- The configuration's data models (`config.models`) are apart from their
+  reading and checking (`config.settings`: `load_config`,
+  `config_from_dict`); `__init__.py` files hold only imports.
 - Packages along stable domain boundaries: `config` (with its YAML),
   `ink`, `frame` (detection, lines, ink checks, bowed sides, scale bar)
   and `layout` (layout files, grid, search, strips, mending); tests

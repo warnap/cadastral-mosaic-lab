@@ -44,10 +44,10 @@ one section per stage, each value commented. Override any subset with
 your own YAML file:
 
 ```python
-from cadastral_mosaic.config import Config
+from cadastral_mosaic.config import load_config
 from cadastral_mosaic.pipeline import ArchivePipeline
 
-config = Config.load("my_parameters.yaml")  # unknown keys are errors
+config = load_config("my_parameters.yaml")  # unknown keys are errors
 run = ArchivePipeline(config).run("Bartne")
 ```
 
