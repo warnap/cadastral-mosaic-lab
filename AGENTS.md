@@ -1,0 +1,36 @@
+# Agent rules
+
+## Principles
+
+- KISS: choose the simplest solution that works; no clever tricks.
+- YAGNI: build only what the task needs now; no speculative options,
+  layers, parameters or abstractions.
+
+## Code
+
+- Names are words: no single-letter names (a test enforces it).
+- Fixed sets of values are `Enum`s with `auto()` values: never bare
+  strings, `StrEnum` or text values. Text exists only at the boundary:
+  parse it where it enters (files) and write labels where it leaves
+  (reports, JSON).
+- Helpers that serve a class are its methods; one module per stage.
+- Parameters live in the YAML configuration, not in module constants.
+- Check with `ruff`, `mypy` (strict) and `pytest` before committing.
+
+## Data
+
+- No data in Git: scans, layout files and outputs stay in the ignored
+  working directory; only small sample crops for the examples.
+- Never download scans from the archive portal automatically.
+
+## Changes
+
+- A refactor must leave results identical: compare a benchmark run with
+  a saved one (frames, seams, placements) and the exported map.
+- Measure behaviour changes with the benchmark before and after.
+
+## Git
+
+- Commit as the configured user; no `Co-authored-by` or "Generated with"
+  lines.
+- Move or rename tracked files with `git mv`.

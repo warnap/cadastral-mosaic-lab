@@ -1,2 +1,82 @@
-# cadastral-mosaic-lab
-Cadastral Mosaic Lab
+# Cadastral Mosaic Lab
+
+Computer vision for 19th-century cadastral maps: find the map frame on
+every scanned sheet, extract the ink, and join the sheets of a village
+into one seamless map by matching the lines that run across their edges.
+
+The scans are of the Austrian (Franciscan) cadastre of Galicia, c. 1850:
+hand-drawn, hand-coloured sheets of one survey section each, plus flaps
+and strips for parcels that ran over the edge. Paper is yellowed, bowed
+and torn, sheets are scanned at different sizes and sometimes upside
+down, and the archive gives no positions. Only the drawing itself says
+how the sheets fit together.
+
+## Approach
+
+| Stage | What it does | Example |
+| --- | --- | --- |
+| Ink extraction | A black top-hat on the white-balanced scan keeps thin dark strokes and drops washes, stains and coloured lines. | [01_ink_extraction](examples/01_ink_extraction.ipynb) |
+| Line and frame detection | Hough segments are grouped into lines per side, the frame lines are refitted on the full-resolution scan (RANSAC-like), followed along the paper's bow and verified against the ink. | [02_line_detection](examples/02_line_detection.ipynb) |
+| Fragment matching | Straightened sheets are compared edge to edge: windowed correlation of ink profiles, and lines crossing both edges matched in position and direction, scored against chance. A short fragment slides along an edge to where it belongs. | [03_fragment_matching](examples/03_fragment_matching.ipynb) |
+| Connection grid | A beam search lays the sheets out on the grid of survey sections; strips are added where their crossings match well beyond chance; connections can also be declared by hand. Seams are mended by bending the sheets near their edges. | [04_archive_pipeline](examples/04_archive_pipeline.ipynb) |
+| Map content and export | The map is separated from blank paper and notes, the village boundary (a red line) is closed and the map is cut on it, then exported at the scans' resolution. | [04_archive_pipeline](examples/04_archive_pipeline.ipynb) |
+
+Notebooks 01–03 run on small samples in `examples/data`; notebook 04 runs
+the whole pipeline on an archive of scans kept locally (see below).
+[docs/architecture.md](docs/architecture.md) describes the modules and
+how data flows between them.
+
+## Setup
+
+Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run pre-commit install   # ruff, formatting and hygiene checks on commit
+uv run pytest
+```
+
+## Configuration
+
+Every parameter lives in
+[`src/cadastral_mosaic/config.yaml`](src/cadastral_mosaic/config.yaml),
+one section per stage, each value commented. Override any subset with
+your own YAML file:
+
+```python
+from cadastral_mosaic.config import Config
+from cadastral_mosaic.pipeline import ArchivePipeline
+
+config = Config.load("my_parameters.yaml")  # unknown keys are errors
+run = ArchivePipeline(config).run("Bartne")
+```
+
+## Data
+
+Scans are not part of the repository. Download them by hand from the
+State Archives' portal as described in
+[docs/downloading_scans.md](docs/downloading_scans.md) (no automated
+downloading). Put ZIP archives of scans in
+`workdir/` (e.g. `workdir/Bartne.zip`) and, optionally, layout files with
+the survey section of each scan in `workdir/layouts/`; see
+[workdir/README.md](workdir/README.md). Archives are unpacked into
+`workdir/scans/`, results go to `workdir/outputs/`.
+
+To benchmark the pipeline on every archive that has a layout file
+(frame statuses, corner error against the reference frames, sheets
+placed, neighbour pairs joined, wrong seams, residuals):
+
+```bash
+uv run python -m cadastral_mosaic.benchmark [layout names]
+```
+
+Results, with every frame and seam, go to `workdir/outputs/benchmark/`
+so that runs with different parameters can be compared.
+
+The sample images in `examples/data` are small crops of scans from the
+State Archive in Przemyśl; see
+[examples/data/README.md](examples/data/README.md).
+
+## License
+
+[Apache 2.0](LICENSE)

@@ -1,0 +1,55 @@
+# Changelog
+
+## [Unreleased]
+
+### Changed
+
+- The package is split into one module per stage (`scan`,
+  `ink_extraction`, `line_detection`, `frame_detection`, `fragment`,
+  `matching`, `grid`, `content`, `export`, `plotting`), each a class built
+  from one configuration; results are dataclasses instead of dicts.
+  Output on a full archive is identical to the previous code.
+- All parameters moved from module constants to `config.yaml`; another
+  YAML file can override any of them.
+- Map fragments are `MapFragment` objects with their four `FragmentEdge`s;
+  the layout is a `ConnectionGrid`.
+- Layout files moved out of the package into the local `workdir/layouts/`.
+- Sides, corners, frame statuses, side sources, seam directions, seam
+  kinds and flap sides are enums with `auto()` values instead of bare
+  strings, and seam checks against the layout are `SeamCheck`s with a
+  `Verdict`. Text exists only at the boundary: labels in reports and
+  JSON (now "top" instead of "t", "side top inked" in frame reasons) and
+  parsed from layout files, which are unchanged.
+- `pipeline.ArchivePipeline` runs the stages for one archive; the archive
+  notebook and the benchmark use it.
+- `validate_mosaics` became `benchmark`: it scores every archive against
+  its layout file (neighbour pairs joined, wrong seams, sheets placed)
+  and writes every frame and seam to JSON for comparing runs.
+
+### Added
+
+- Connections between full sheets can be declared by hand
+  (`ConnectionGrid.connect`); strips and flaps can be attached
+  (`ConnectionGrid.attach`).
+- Example notebooks on small samples: ink extraction, line detection,
+  fragment matching.
+- A guide to downloading scans by hand from the archive portal.
+- `pre-commit` with ruff (lint and format) and hygiene checks.
+- A test rejecting single-letter names.
+- Corner error: detected frames against the reference frames of the
+  layout files.
+- Seams are also scored by which map colour runs on across them (a
+  chromaticity profile per edge). On the seven archives no pair or seam
+  verdict changes, correct seams score higher, and one tied layout
+  (Przegonina) is now decided.
+
+### Removed
+
+- The legacy experiments, the dependencies only they used (affine,
+  pandas, pyproj, rasterio, shapely) and the duplicate `requirements/`
+  files.
+
+## [0.1.0]
+
+Initial research code for detecting cadastral sheet frames and assembling
+scans into village mosaics.

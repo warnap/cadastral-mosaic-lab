@@ -1,0 +1,41 @@
+source:
+  archive: Bartne
+  reference: 56_126_0_-_0031M
+sheet:
+  file: sheet.jpg
+  scan: 8
+  reduced: 2
+  frame:
+  - - 108.5
+    - 103.1
+  - - 1642.1
+    - 106.2
+  - - 1638.7
+    - 1332.3
+  - - 106.4
+    - 1333.3
+corner:
+  file: corner.png
+  scan: 8
+  origin:
+  - 0
+  - 0
+  paper:
+  - 195.38
+  - 185.94
+  - 163.3
+  scan_longer_side: 3500
+seam:
+  left:
+    scan: 6
+    side: r
+    band: 160
+  right:
+    scan: 8
+    side: l
+    band: 160
+  files:
+    left_colour: edge_left_colour.jpg
+    left_ink: edge_left_ink.png
+    right_colour: edge_right_colour.jpg
+    right_ink: edge_right_ink.png
