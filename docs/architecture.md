@@ -1,7 +1,8 @@
 # Architecture
 
 The package `cadastral_mosaic` is a pipeline of stages. Each stage is a
-class built from one `Config` (see `config.yaml`), so a run is fully
+class built from one `Config` (see `config.yaml`, one section per
+class), so a run is fully
 described by its parameters, and each returns plain data the next stage
 takes.
 
@@ -23,25 +24,35 @@ flowchart LR
 
 | Module | Main types | Role |
 | --- | --- | --- |
-| `config` | `Config` and one frozen dataclass per section | Reads `config.yaml`, overrides from another file, rejects unknown keys. |
+| `config.models` | `Config`, one pydantic model per section | The parameters as data, one section per stage; frozen, strictly typed, unknown keys refused. |
+| `config.loader` | `load_config` | Loads `config/config.yaml` and merges overrides from another file; the models refuse unknown keys, non-mapping sections and wrong types (pydantic's `ValidationError`). |
+| `config.settings` | `DEFAULT` | The default parameters, loaded once. |
 | `geometry` | `Line`, `Side`, `Corner` | Lines (meet, project, fit), sides and corners with their neighbours, outward normals, polygon masks. |
 | `warping` | functions | Coons-patch straightening of bowed frames, sampling, bending near edges. |
 | `colour` | `ColourClassifier` | White balance; map colour, washes, white paper, red lines. |
+| `labels` | `label`, `parse`, `plain` | Text for enum members, only where values enter or leave; values made JSON-friendly. |
 | `scan` | `ScanPreparer` → `WorkCopy` | Working copy, scanner background, paper colour and area, dark pixels. |
-| `ink_extraction` | `InkExtractor` → `InkSteps` | The ink layer (black top-hat without hue); checks if a line is inked. |
-| `line_detection` | `LineDetector`, `LineCandidate` | Hough segments, grouping per side, choice, refinement on the scan. |
-| `frame_detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | The frame: found, refined, moved out, bowed, verified; parallel runs. |
-| `fragment` | `MapFragment`, `FragmentEdge` | A straightened sheet or strip; turned, scaled, trimmed at inner edges; edge profiles and crossings. |
-| `matching` | `EdgeMatcher` → `Seam` | Windowed profile correlation, crossing matches, beyond-chance score. |
-| `grid` | `ConnectionGrid` | Declared connections, beam search on the section grid, strips, attached flaps, seam mending, reports. |
+| `ink.extraction` | `InkExtractor` → `InkSteps` | The ink layer (black top-hat without hue); checks if a line is inked. |
+| `frame.detection` | `FrameDetector` → `FrameResult`, `FrameSummary` | Coordinates the frame stages: found on the working copy, refined on the scan; parallel runs. |
+| `frame.lines` | `LineDetector`, `LineCandidate` | Hough segments, grouping per side, choice, refinement on the scan. |
+| `frame.ink_check` | `InkVerifier` → `InkCheck` | Sides and corners checked in the ink; outer lines taken, missing sides found. |
+| `frame.bowed_sides` | `SideFollower` | Each side followed along the paper's bow; corners where the curves meet. |
+| `frame.scale_bar` | `ScaleBar` → `TickPeriod` | The period of the frame's scale bar ticks per side and per scan. |
+| `fragment` | `MapFragment`, `FragmentEdge`, `ScaleMatcher` | A straightened sheet or strip; turned, scaled, trimmed at inner edges; edge profiles and crossings; strips brought to the scale most fragments share, by the scale bar. |
+| `matching` | `EdgeMatcher` → `Seam` | Windowed profile correlation (ink, map area, colour), crossing matches, beyond-chance score. |
+| `layout.files` | `Layout` | Layout files: section of each scan, flaps; cells and neighbour pairs for checking. |
+| `layout.grid` | `ConnectionGrid` | Declared connections and the stages below in order; placement report, check against a layout. |
+| `layout.search` | `LayoutSearch` → `SearchResult` | Full sheets laid out on the section grid by a beam search. |
+| `layout.strips` | `StripPlacer`, `FlapPlacer` | Strips added where their crossings run on or flush with an edge; declared flaps. |
+| `layout.mending` | `SeamMender` | Seams mended by bending the fragments near them. |
 | `content` | `MapContent` → `VillageArea` | The map's content on the mosaic; the village boundary closed. |
 | `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
 | `plotting` | `FramePlots`, `MosaicPlots` | All figures; no other module imports matplotlib. |
-| `labels` | `label`, `parse` | Text for enum members, only where values enter or leave. |
-| `layouts` | `Layout` | Layout files: section of each scan, flaps; cells for checking. |
 | `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive. |
+| `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout; `--edges` adds the edge report. |
+| `edge_report` | `EdgeReporter` → `EdgeReport` | Every edge against every other before joining (by the grid's rules), where each scan lies, the scans that fit nowhere. |
+| `diagnose` | CLI | The edge report of one archive, printed and written to JSON. |
 | `workdir` | paths, `unpack` | Local data folder (not in Git). |
-| `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout: frames, corner error, placement, neighbour pairs, wrong seams. |
 
 ## Declaring the grid by hand
 
@@ -70,11 +81,11 @@ benchmark JSON). A label is the member's name in plain words, e.g.
 | --- | --- | --- | --- |
 | `Side` | `geometry` | top, right, bottom, left | `opposite`, `outward`, `corners`, `is_horizontal`, `is_far` |
 | `Corner` | `geometry` | top left, top right, bottom right, bottom left | `sides` |
-| `FrameStatus` | `frame_detection` | ok, ambiguous, no frame, error | |
-| `SideSource` | `frame_detection` | line, edge, ink | |
+| `FrameStatus` | `frame.detection` | ok, ambiguous, no frame, error | |
+| `SideSource` | `frame.detection` | line, edge, ink | |
 | `SeamDirection` | `matching` | right, below | `sides`, `along` |
 | `SeamKind` | `matching` | grid, strip, fit, layout | |
-| `FlapSide` | `grid` | left of, right of, above, below | `sheet_side` |
+| `FlapSide` | `layout.strips` | left of, right of, above, below | `sheet_side` |
 
 ## Conventions
 

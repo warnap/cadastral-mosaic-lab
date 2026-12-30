@@ -1,4 +1,4 @@
-from cadastral_mosaic.layouts import layout_cell, roman, section_cell
+from cadastral_mosaic.layout.files import layout_cell, roman, section_cell
 
 
 def test_explicit_layout_cell() -> None:

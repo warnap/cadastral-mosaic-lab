@@ -16,7 +16,7 @@ from scipy import ndimage
 
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.content import Laid, Placed, VillageArea, mosaic_images
-from cadastral_mosaic.frame_detection import (
+from cadastral_mosaic.frame.detection import (
     FrameDetector,
     FrameResult,
     FrameStatus,
@@ -405,7 +405,7 @@ class FramePlots:
             if found is None:
                 colour, style = "c", ":"
             else:
-                good = self.detector.side_is_inked(found)
+                good = self.detector.verifier.side_is_inked(found)
                 colour, style = ("c" if good else "orange"), "-"
             axis.plot(
                 corners[[first, second], 0],
@@ -446,7 +446,7 @@ class FramePlots:
         for index, name in enumerate(CORNERS):
             share = shares.get(name)
             if share is not None:
-                good = share >= self.config.frame.min_corner_ink
+                good = share >= self.config.ink_check.min_corner_ink
                 axis.plot(
                     *corners[index],
                     "o",
@@ -526,7 +526,9 @@ class FramePlots:
             for side in SIDES:
                 first, second = side.corners
                 found = sides.get(side)
-                good = found is None or self.detector.side_is_inked(found)
+                good = found is None or self.detector.verifier.side_is_inked(
+                    found
+                )
                 image.plot(
                     corners[[first, second], 0],
                     corners[[first, second], 1],

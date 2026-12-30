@@ -13,7 +13,25 @@
   YAML file can override any of them.
 - Map fragments are `MapFragment` objects with their four `FragmentEdge`s;
   the layout is a `ConnectionGrid`.
+- Smaller responsibilities: frame detection delegates to `InkVerifier`,
+  `SideFollower` and `ScaleBar`; the connection grid to `LayoutSearch`,
+  `StripPlacer`, `FlapPlacer` and `SeamMender`. Each reads its own
+  configuration section (`ink_check`, `bow`, `scale_bar`, `grid`,
+  `strips`, `mending`).
 - Layout files moved out of the package into the local `workdir/layouts/`.
+- The configuration models are pydantic models (frozen, strict types,
+  unknown keys refused), so they validate themselves; the loader only
+  reads and merges YAML, and errors are pydantic's `ValidationError` (a
+  `ValueError`; the custom `ConfigError` and `config_from_dict` are gone).
+  A whole number given for a float parameter now becomes a float
+  (15 -> 15.0).
+- The configuration is split into its data models (`config.models`), its
+  loading (`config.loader`: `load_config`) and the settings themselves (`config.settings`:
+  `DEFAULT`); `__init__.py` files hold only imports.
+- Packages along stable domain boundaries: `config` (with its YAML),
+  `ink`, `frame` (detection, lines, ink checks, bowed sides, scale bar)
+  and `layout` (layout files, grid, search, strips, mending); tests
+  follow the same packages.
 - Sides, corners, frame statuses, side sources, seam directions, seam
   kinds and flap sides are enums with `auto()` values instead of bare
   strings, and seam checks against the layout are `SeamCheck`s with a
@@ -34,14 +52,37 @@
 - Example notebooks on small samples: ink extraction, line detection,
   fragment matching.
 - A guide to downloading scans by hand from the archive portal.
+- An edge report (`diagnose`, `benchmark --edges`): every edge of every
+  fragment against every other before joining, by the grid's own rules
+  (full sheets near no shift, strips slid along); each side's best
+  partner, where the grid puts each scan and the scans that fit
+  nowhere.
 - `pre-commit` with ruff (lint and format) and hygiene checks.
 - A test rejecting single-letter names.
 - Corner error: detected frames against the reference frames of the
   layout files.
+- Fragments keep their scale bar period; strips and flaps scanned at
+  another resolution are scaled to the scale most fragments share, and
+  whole sections off it are reported (a suspect frame). On the seven
+  archives two strips are rescaled (Dragaszów 4 x1.065, Pstrążne 3
+  x1.129): their seams now meet at a shift of 0 and -1 px instead of -6
+  and -133 px; pairs, placements and verdicts are unchanged.
 - Seams are also scored by which map colour runs on across them (a
   chromaticity profile per edge). On the seven archives no pair or seam
   verdict changes, correct seams score higher, and one tied layout
   (Przegonina) is now decided.
+
+### Fixed
+
+- Unpacking an archive uses a fresh temporary folder, so archives such
+  as `abc.1` and `abc.2` no longer share one and a folder named
+  `abc.partial` is no longer deleted.
+- The export takes more than 255 fragments.
+- An archive with no map frame is refused by name (`ValueError`) and
+  skipped by the benchmark, instead of a NumPy error stopping the run.
+- A configuration file that is not a mapping of sections, or zero
+  workers, is refused when loading.
+- Benchmark runs started in the same minute no longer share a folder.
 
 ### Removed
 

@@ -5,10 +5,11 @@ import pytest
 
 from cadastral_mosaic.config import DEFAULT
 from cadastral_mosaic.content import MapContent
-from cadastral_mosaic.fragment import MapFragment
-from cadastral_mosaic.frame_detection import FrameStatus
+from cadastral_mosaic.edge_report import EdgeReporter, MatchMethod, as_scanned
+from cadastral_mosaic.fragment import MapFragment, ScaleMatcher
+from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side
-from cadastral_mosaic.grid import ConnectionGrid
+from cadastral_mosaic.layout.grid import ConnectionGrid
 from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
 from cadastral_mosaic.warping import coons_grid
 
@@ -229,3 +230,62 @@ def test_a_field_colour_running_on_across_a_seam_lines_it_up() -> None:
     )
     assert abs(shift) <= 2
     assert score > 0.5
+
+
+def test_strips_are_scaled_to_the_scale_most_fragments_share() -> None:
+    ink = ink_map()[:, :WIDTH].copy()
+
+    def scaled_fragment(
+        number: int, period: float, whole: bool
+    ) -> MapFragment:
+        found = fragment(number, ink)
+        found.tick_period, found.whole_section = period, whole
+        return found
+
+    fragments = [
+        scaled_fragment(1, 60.0, True),
+        scaled_fragment(2, 60.5, True),
+        scaled_fragment(3, 50.0, False),  # a strip scanned smaller
+        scaled_fragment(4, 54.0, True),  # a whole section off: its frame
+    ]
+    matched, report = ScaleMatcher().match(fragments)
+    assert report.rescaled == {3: pytest.approx(60.25 / 50)}
+    assert report.mismatched == [4]
+    strip = matched[2]
+    assert strip.size == (round(WIDTH * 1.205), round(HEIGHT * 1.205))
+    assert strip.tick_period == pytest.approx(60.25)
+    assert matched[3] is fragments[3]  # reported, not scaled
+
+
+def test_every_edge_finds_its_neighbour_and_noise_fits_nowhere() -> None:
+    ink = ink_map(lines=80)
+    noise = ink_map(seed=7, lines=15)[:, :WIDTH].copy()  # sparse, unrelated
+    grid = ConnectionGrid(
+        [
+            fragment(1, ink[:, :WIDTH].copy()),
+            fragment(2, ink[:, WIDTH:].copy()),
+            fragment(3, np.rot90(noise, 2).copy()),
+        ]
+    )
+    sides = EdgeReporter().side_matches(grid)
+    found = sides[1][Side.RIGHT]
+    assert (found.best.partner, found.best.partner_side) == (2, Side.LEFT)
+    assert found.best.measure.convincing
+    assert found.runner_up is not None and found.runner_up.partner == 3
+    assert sides[2][Side.LEFT].best.partner == 1
+    assert not any(side.best.measure.convincing for side in sides[3].values())
+
+
+def test_a_strip_as_long_as_a_side_is_fit_flush_with_it() -> None:
+    ink = ink_map(3, height=HEIGHT + 120, lines=120)
+    sheet = fragment(1, ink[:HEIGHT, :WIDTH].copy())
+    strip = fragment(2, ink[HEIGHT:, :WIDTH].copy())
+    reporter = EdgeReporter()
+    fits = reporter._flush(sheet.edges[Side.BOTTOM], strip.edges[Side.TOP])
+    assert fits and fits[0].method is MatchMethod.FLUSH
+    assert fits[0].convincing and abs(fits[0].shift) <= 2
+
+
+def test_a_side_of_a_turned_fragment_is_named_as_scanned() -> None:
+    assert as_scanned(Side.RIGHT, 1) == Side.TOP  # turned once clockwise
+    assert as_scanned(Side.LEFT, 2) == Side.RIGHT

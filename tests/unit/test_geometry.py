@@ -1,8 +1,8 @@
 import pytest
 
 from cadastral_mosaic.geometry import Corner, Side
-from cadastral_mosaic.grid import FlapSide
 from cadastral_mosaic.labels import label, parse
+from cadastral_mosaic.layout.strips import FlapSide
 from cadastral_mosaic.matching import SeamDirection
 
 

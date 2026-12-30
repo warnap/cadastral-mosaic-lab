@@ -1,29 +1,36 @@
-"""Pipeline parameters, read from YAML into frozen dataclasses.
+"""The pipeline's parameters as data: one validated model per section.
 
-The defaults live in ``config.yaml`` next to this module. ``Config.load``
-reads them and, given a path, overrides any subset with the values of
-another YAML file; unknown or missing keys are errors, so a typo cannot
-silently fall back to a default.
+Each section belongs to one stage of the pipeline (``config.yaml`` has
+the values and what each means); ``Config`` holds them all. The models
+check themselves: every key is required, unknown keys are refused and
+values must have their declared type (strict: no "4" for an int, no
+``true`` for a number; a whole number is accepted for a float, a list
+for a tuple of floats). Loading them from YAML is ``loader``'s job.
 """
 
-from dataclasses import dataclass, fields
-from pathlib import Path
-from typing import Any, Self, get_type_hints
+from typing import Annotated
 
-import yaml
-
-DEFAULTS = Path(__file__).with_name("config.yaml")
+from pydantic import BaseModel, ConfigDict, PositiveInt, Strict
 
 
-@dataclass(frozen=True)
-class RuntimeConfig:
+class Section(BaseModel):
+    """A frozen, strictly checked group of parameters."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+
+# A tuple of floats given as a YAML list: the list is accepted, each
+# number is still checked strictly.
+Floats = Annotated[tuple[Annotated[float, Strict()], ...], Strict(False)]
+
+
+class RuntimeConfig(Section):
     """Parallel processing."""
 
-    workers: int
+    workers: PositiveInt
 
 
-@dataclass(frozen=True)
-class ScanConfig:
+class ScanConfig(Section):
     """Working copy, scanner background, paper and "towards black"."""
 
     work_size: int
@@ -45,8 +52,7 @@ class ScanConfig:
     edge: float
 
 
-@dataclass(frozen=True)
-class ColourConfig:
+class ColourConfig(Section):
     """White balance and colour classes of paper, map colour and washes."""
 
     paper_white: float
@@ -55,8 +61,7 @@ class ColourConfig:
     neutral_spread: float
 
 
-@dataclass(frozen=True)
-class InkConfig:
+class InkConfig(Section):
     """Ink extraction: thin dark strokes without a hue of their own."""
 
     max_hue_change: float
@@ -66,8 +71,7 @@ class InkConfig:
     step: int
 
 
-@dataclass(frozen=True)
-class LineConfig:
+class LineConfig(Section):
     """Line segments, grouping into lines and refinement on the scan."""
 
     hough_threshold: int
@@ -75,7 +79,7 @@ class LineConfig:
     segment: float
     segment_gap: float
     line_width: float
-    refine_bands: tuple[float, ...]
+    refine_bands: Floats
     max_tilt: float
     same_direction: float
     min_cover: float
@@ -89,35 +93,57 @@ class LineConfig:
     max_slope: float
 
 
-@dataclass(frozen=True)
-class FrameConfig:
-    """Frame checks, ink verification and bowed sides."""
+class FrameConfig(Section):
+    """Frame checks and map colour in and outside the frame."""
 
     min_area: float
     max_angle_off: float
-    ink_band: float
-    ink_arm: float
-    corner_band: float
-    min_side_ink: float
-    max_ink_gap: float
-    min_corner_ink: float
-    outer_from: int
-    outer_step: int
-    outer_rounds: int
-    missing_reach: float
-    sample_step: float
-    sample_trim: float
-    corner_move: float
-    bow_degree: int
-    min_samples: float
     min_map_colour: float
     max_colour_outside: float
     min_colour_area: float
     colour_margin: float
 
 
-@dataclass(frozen=True)
-class FragmentConfig:
+class InkCheckConfig(Section):
+    """Checking a frame against the ink; outer and missing sides."""
+
+    band: float
+    arm: float
+    corner_band: float
+    min_side_ink: float
+    max_gap: float
+    min_corner_ink: float
+    outer_from: int
+    outer_step: int
+    outer_rounds: int
+    missing_reach: float
+
+
+class BowConfig(Section):
+    """Following the bowed sides of old paper."""
+
+    sample_step: float
+    sample_trim: float
+    corner_move: float
+    degree: int
+    min_samples: float
+
+
+class ScaleBarConfig(Section):
+    """Measuring the period of the frame's scale bar ticks."""
+
+    near: float
+    far: float
+    detrend: float
+    shortest: float
+    longest: float
+    step: float
+    harmonics: int
+    strength: float
+    agree: float
+
+
+class FragmentConfig(Section):
     """Straightened fragments, their trimming and edge measurements."""
 
     sheet_width: int
@@ -137,6 +163,7 @@ class FragmentConfig:
     inner_to: float
     blank_colour: float
     blank_ink: float
+    scale_agree: float
 
     @property
     def sheet_height(self) -> int:
@@ -144,8 +171,7 @@ class FragmentConfig:
         return round(self.sheet_width / self.section_aspect)
 
 
-@dataclass(frozen=True)
-class MatchingConfig:
+class MatchingConfig(Section):
     """Comparing two fragment edges: profiles and crossings."""
 
     max_shift: float
@@ -162,9 +188,8 @@ class MatchingConfig:
     min_score: float
 
 
-@dataclass(frozen=True)
-class GridConfig:
-    """Laying fragments out on the grid, adding strips, mending seams."""
+class GridConfig(Section):
+    """Searching the layout of full sheets on the grid of sections."""
 
     baseline: float
     turn_cost: float
@@ -173,20 +198,36 @@ class GridConfig:
     half_chance: float
     tie: float
     ambiguous: float
+
+
+class StripsConfig(Section):
+    """Adding strips and attached flaps to the laid-out sheets."""
+
     min_overlap: float
-    min_strip_score: float
+    min_score: float
     fit_size: float
     flush_share: float
     min_fit_crossings: int
     max_overlap_area: float
-    seam_reach: float
-    seam_trim: float
-    seam_tilt: float
-    seam_fade: float
 
 
-@dataclass(frozen=True)
-class ContentConfig:
+class MendingConfig(Section):
+    """Mending seams: lining their content up by bending the fragments."""
+
+    reach: float
+    trim: float
+    tilt: float
+    fade: float
+
+
+class EdgeReportConfig(Section):
+    """When an edge's best partner is convincing in the edge report."""
+
+    sheet_chance: float
+    sheet_crossings: int
+
+
+class ContentConfig(Section):
     """The map's content on the mosaic, not blank paper or notes."""
 
     stroke: int
@@ -202,8 +243,7 @@ class ContentConfig:
     seam_gap: int
 
 
-@dataclass(frozen=True)
-class BoundaryConfig:
+class BoundaryConfig(Section):
     """The village boundary: a red line, closed where it is broken."""
 
     red: float
@@ -217,8 +257,7 @@ class BoundaryConfig:
     agree: float
 
 
-@dataclass(frozen=True)
-class ExportConfig:
+class ExportConfig(Section):
     """The exported map."""
 
     seam_band: float
@@ -226,8 +265,7 @@ class ExportConfig:
     sharpen_amount: float
 
 
-@dataclass(frozen=True)
-class PlottingConfig:
+class PlottingConfig(Section):
     """Figures drawn for inspection."""
 
     thumbnail: int
@@ -241,8 +279,7 @@ class PlottingConfig:
     profile_band: float
 
 
-@dataclass(frozen=True)
-class Config:
+class Config(Section):
     """All parameters of the pipeline, one section per stage."""
 
     runtime: RuntimeConfig
@@ -251,59 +288,16 @@ class Config:
     ink: InkConfig
     lines: LineConfig
     frame: FrameConfig
+    ink_check: InkCheckConfig
+    bow: BowConfig
+    scale_bar: ScaleBarConfig
     fragment: FragmentConfig
     matching: MatchingConfig
     grid: GridConfig
+    strips: StripsConfig
+    mending: MendingConfig
+    edge_report: EdgeReportConfig
     content: ContentConfig
     boundary: BoundaryConfig
     export: ExportConfig
     plotting: PlottingConfig
-
-    @classmethod
-    def load(cls, path: str | Path | None = None) -> Self:
-        """Return the defaults, overridden by the YAML file at ``path``."""
-        values = _read(DEFAULTS)
-        if path is not None:
-            for section, overrides in _read(Path(path)).items():
-                if section not in values:
-                    raise KeyError(f"unknown config section: {section}")
-                unknown = set(overrides) - set(values[section])
-                if unknown:
-                    raise KeyError(f"unknown keys in {section}: {unknown}")
-                values[section] |= overrides
-        return cls.from_dict(values)
-
-    @classmethod
-    def from_dict(cls, values: dict[str, dict[str, Any]]) -> Self:
-        """Build the config from sections of plain values."""
-        sections = {}
-        types = get_type_hints(cls)
-        for section in fields(cls):
-            section_type = types[section.name]
-            names = {entry.name for entry in fields(section_type)}
-            given = values.get(section.name)
-            if given is None or set(given) != names:
-                missing = names - set(given or {})
-                extra = set(given or {}) - names
-                raise KeyError(
-                    f"config section {section.name}: missing {missing},"
-                    f" unknown {extra}"
-                )
-            converted = {
-                key: tuple(value) if isinstance(value, list) else value
-                for key, value in given.items()
-            }
-            sections[section.name] = section_type(**converted)
-        return cls(**sections)
-
-
-def _read(path: Path) -> dict[str, dict[str, Any]]:
-    """Return the sections of a YAML file."""
-    with path.open() as file:
-        loaded = yaml.safe_load(file) or {}
-    if not isinstance(loaded, dict):
-        raise ValueError(f"{path}: expected sections of parameters")
-    return loaded
-
-
-DEFAULT = Config.load()
