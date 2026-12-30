@@ -1,4 +1,7 @@
-"""The algorithms never depend on the figures."""
+"""The algorithms never depend on the figures.
+
+Imports are absolute (ruff refuses relative ones), so names suffice.
+"""
 
 import ast
 from collections.abc import Iterator

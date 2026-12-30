@@ -21,7 +21,8 @@
 - Layout files moved out of the package into the local `workdir/layouts/`.
 - Frame detection on files in worker processes moved to `frame.batch`,
   so `frame.detection` no longer knows the figures; a test checks that
-  no algorithm imports `plotting` or matplotlib.
+  no algorithm imports `plotting` or matplotlib. Workers load matplotlib
+  only when they draw figures; relative imports are refused (ruff).
 - The configuration models are pydantic models (frozen, strict types,
   unknown keys refused), so they validate themselves; the loader only
   reads and merges YAML, and errors are pydantic's `ValidationError` (a
@@ -89,6 +90,8 @@
 - A configuration file that is not a mapping of sections, or zero
   workers, is refused when loading.
 - Benchmark runs started in the same minute no longer share a folder.
+- A scan that cannot be read (e.g. a broken JPEG) returns its error
+  instead of stopping the detection of every other scan.
 
 ### Removed
 
