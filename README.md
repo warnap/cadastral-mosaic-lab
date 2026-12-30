@@ -1,5 +1,7 @@
 # Cadastral Mosaic Lab
 
+[![CI](https://github.com/warnap/cadastral-mosaic-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/warnap/cadastral-mosaic-lab/actions/workflows/ci.yml)
+
 Computer vision for 19th-century cadastral maps: find the map frame on
 every scanned sheet, extract the ink, and join the sheets of a village
 into one seamless map by matching the lines that run across their edges.

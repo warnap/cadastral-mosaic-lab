@@ -58,6 +58,8 @@
   partner, where the grid puts each scan and the scans that fit
   nowhere.
 - `pre-commit` with ruff (lint and format) and hygiene checks.
+- CI on GitHub Actions: the pre-commit hooks, mypy and pytest on every
+  push to `main` and every pull request.
 - A test rejecting single-letter names.
 - Corner error: detected frames against the reference frames of the
   layout files.

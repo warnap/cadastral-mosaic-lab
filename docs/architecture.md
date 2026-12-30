@@ -95,4 +95,5 @@ benchmark JSON). A label is the member's name in plain words, e.g.
 - Names are words: a test fails on any single-letter name.
 - Checks: `ruff` (lint and format) and file hygiene run on every commit
   (`pre-commit`); `uv run mypy src` (strict) and `uv run pytest` before
-  pushing.
+  pushing. GitHub Actions runs all three on every push to `main` and
+  every pull request.
