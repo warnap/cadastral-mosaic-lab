@@ -12,7 +12,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.lines import LineDetector
 from cadastral_mosaic.geometry import (
     CORNERS,

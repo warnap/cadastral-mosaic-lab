@@ -15,7 +15,8 @@ from scipy import ndimage
 from skimage.filters import unsharp_mask
 
 from cadastral_mosaic.colour import ColourClassifier
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.content import Laid, Placed, VillageArea
 from cadastral_mosaic.fragment import Key, MapFragment
 from cadastral_mosaic.geometry import Side

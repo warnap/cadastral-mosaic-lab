@@ -14,8 +14,9 @@
   parse it where it enters (files) and write labels where it leaves
   (reports, JSON).
 - Helpers that serve a class are its methods; one module per stage.
-- `__init__.py` holds only imports (and a docstring), never code; data
-  models live apart from the code that reads or uses them.
+- `__init__.py` holds only a docstring: import names from the module
+  that defines them. Data models live apart from the code that reads or
+  uses them.
 - Parameters live in the YAML configuration, not in module constants.
 - Check with `ruff`, `mypy` (strict) and `pytest` before committing.
 

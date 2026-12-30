@@ -4,7 +4,9 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from cadastral_mosaic.config import DEFAULT, DEFAULTS, Config, load_config
+from cadastral_mosaic.config.loader import DEFAULTS, load_config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 
 
 def write(tmp_path: Path, text: str) -> Path:

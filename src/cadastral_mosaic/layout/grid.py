@@ -9,7 +9,8 @@ on the grid of sections (``search``), then strips and declared flaps
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.fragment import Key, MapFragment, split_full
 from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.labels import label

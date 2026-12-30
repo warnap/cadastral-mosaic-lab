@@ -14,7 +14,8 @@ import numpy as np
 from PIL import Image
 
 from cadastral_mosaic import workdir
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.export import FragmentSource
 from cadastral_mosaic.fragment import (
     MapFragment,

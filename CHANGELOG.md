@@ -26,8 +26,9 @@
   A whole number given for a float parameter now becomes a float
   (15 -> 15.0).
 - The configuration is split into its data models (`config.models`), its
-  loading (`config.loader`: `load_config`) and the settings themselves (`config.settings`:
-  `DEFAULT`); `__init__.py` files hold only imports.
+  loading (`config.loader`: `load_config`) and the settings themselves
+  (`config.settings`: `DEFAULT`); `__init__.py` files hold only a
+  docstring and names are imported from the module that defines them.
 - Packages along stable domain boundaries: `config` (with its YAML),
   `ink`, `frame` (detection, lines, ink checks, bowed sides, scale bar)
   and `layout` (layout files, grid, search, strips, mending); tests

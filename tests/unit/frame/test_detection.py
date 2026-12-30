@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from cadastral_mosaic.config import DEFAULT
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.detection import (
     FrameDetector,
     FrameResult,

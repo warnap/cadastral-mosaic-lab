@@ -9,7 +9,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.geometry import SIDES, Side, outward_normal
 from cadastral_mosaic.ink.extraction import InkExtractor
 

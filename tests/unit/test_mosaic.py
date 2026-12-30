@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from cadastral_mosaic.config import DEFAULT
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.content import MapContent
 from cadastral_mosaic.edge_report import EdgeReporter, MatchMethod, as_scanned
 from cadastral_mosaic.fragment import MapFragment, ScaleMatcher

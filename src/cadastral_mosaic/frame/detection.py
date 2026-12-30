@@ -30,7 +30,8 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.bowed_sides import SideFollower
 from cadastral_mosaic.frame.ink_check import InkCheck, InkVerifier
 from cadastral_mosaic.frame.lines import LineCandidate, LineDetector

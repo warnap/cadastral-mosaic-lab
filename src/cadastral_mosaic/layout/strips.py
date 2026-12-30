@@ -16,7 +16,8 @@ from enum import Enum, auto
 
 import numpy as np
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.fragment import Key, MapFragment
 from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.layout.search import Position, variants

@@ -12,7 +12,8 @@ import numpy as np
 from scipy import ndimage
 
 from cadastral_mosaic.colour import ColourClassifier
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.fragment import Key, MapFragment
 
 Placed = dict[Key, tuple[int, int]]

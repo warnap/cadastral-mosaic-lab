@@ -14,7 +14,8 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 from PIL import Image
 from scipy import ndimage
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.content import Laid, Placed, VillageArea, mosaic_images
 from cadastral_mosaic.frame.detection import (
     FrameDetector,

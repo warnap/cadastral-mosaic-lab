@@ -25,7 +25,8 @@ import numpy as np
 from scipy import ndimage
 from skimage.transform import probabilistic_hough_line
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.geometry import SIDES, Line, Side, pixels
 
 

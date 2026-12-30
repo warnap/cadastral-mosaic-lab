@@ -27,7 +27,8 @@ scan was left out.
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.config.models import Config
+from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.fragment import FragmentEdge, Key, MapFragment
 from cadastral_mosaic.frame.detection import FrameSummary
 from cadastral_mosaic.geometry import SIDES, Side
