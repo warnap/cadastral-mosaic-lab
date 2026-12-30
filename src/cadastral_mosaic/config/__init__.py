@@ -169,6 +169,7 @@ class FragmentConfig:
     inner_to: float
     blank_colour: float
     blank_ink: float
+    scale_agree: float
 
     @property
     def sheet_height(self) -> int:

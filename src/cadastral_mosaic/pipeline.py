@@ -16,7 +16,12 @@ from PIL import Image
 from cadastral_mosaic import workdir
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.export import FragmentSource
-from cadastral_mosaic.fragment import MapFragment, median_frame_width
+from cadastral_mosaic.fragment import (
+    MapFragment,
+    ScaleMatcher,
+    ScaleReport,
+    median_frame_width,
+)
 from cadastral_mosaic.frame.detection import FrameSummary, detect_files
 from cadastral_mosaic.layout.files import Layout
 from cadastral_mosaic.layout.grid import ConnectionGrid, SeamCheck, Verdict
@@ -33,6 +38,7 @@ class ArchiveRun:
     layout: Layout | None = None
     scale: float = 1.0  # straightened px per scan px
     fragments: list[MapFragment] = field(default_factory=list)
+    scales: ScaleReport | None = None
     grid: ConnectionGrid | None = None
     verdicts: list[SeamCheck] = field(default_factory=list)
 
@@ -87,7 +93,11 @@ class ArchivePipeline:
         return ArchiveRun(name, paths, summaries, layout)
 
     def straighten(self, run: ArchiveRun) -> ArchiveRun:
-        """Straighten every map sheet into a fragment at one scale."""
+        """Straighten every map sheet into a fragment at one scale.
+
+        Strips scanned at another resolution are scaled to the scale most
+        fragments share, by the frame's scale bar (``ScaleMatcher``).
+        """
         maps = run.maps
         frames = [frame for _, _, frame in maps]
         run.scale = self.config.fragment.sheet_width / median_frame_width(
@@ -108,8 +118,12 @@ class ArchivePipeline:
                     summary.status,
                     run.scale,
                     self.config,
+                    summary.tick_period,
                 )
             )
+        run.fragments, run.scales = ScaleMatcher(self.config).match(
+            run.fragments
+        )
         return run
 
     def lay_out(self, run: ArchiveRun) -> ArchiveRun:

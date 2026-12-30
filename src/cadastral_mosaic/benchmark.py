@@ -202,6 +202,9 @@ def details(run: ArchiveRun, archive: ArchiveScore) -> dict[str, Any]:
                 f"{key[0]},{key[1]}": position
                 for key, position in grid.placed.items()
             },
+            "scales": None
+            if run.scales is None
+            else dataclasses.asdict(run.scales),
         }
     )
 

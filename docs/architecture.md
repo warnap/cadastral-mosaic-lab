@@ -36,7 +36,7 @@ flowchart LR
 | `frame.ink_check` | `InkVerifier` → `InkCheck` | Sides and corners checked in the ink; outer lines taken, missing sides found. |
 | `frame.bowed_sides` | `SideFollower` | Each side followed along the paper's bow; corners where the curves meet. |
 | `frame.scale_bar` | `ScaleBar` → `TickPeriod` | The period of the frame's scale bar ticks per side and per scan. |
-| `fragment` | `MapFragment`, `FragmentEdge` | A straightened sheet or strip; turned, scaled, trimmed at inner edges; edge profiles and crossings. |
+| `fragment` | `MapFragment`, `FragmentEdge`, `ScaleMatcher` | A straightened sheet or strip; turned, scaled, trimmed at inner edges; edge profiles and crossings; strips brought to the scale most fragments share, by the scale bar. |
 | `matching` | `EdgeMatcher` → `Seam` | Windowed profile correlation (ink, map area, colour), crossing matches, beyond-chance score. |
 | `layout.files` | `Layout` | Layout files: section of each scan, flaps; cells and neighbour pairs for checking. |
 | `layout.grid` | `ConnectionGrid` | Declared connections and the stages below in order; placement report, check against a layout. |

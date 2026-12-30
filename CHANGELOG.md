@@ -47,6 +47,12 @@
 - A test rejecting single-letter names.
 - Corner error: detected frames against the reference frames of the
   layout files.
+- Fragments keep their scale bar period; strips and flaps scanned at
+  another resolution are scaled to the scale most fragments share, and
+  whole sections off it are reported (a suspect frame). On the seven
+  archives two strips are rescaled (Dragaszów 4 x1.065, Pstrążne 3
+  x1.129): their seams now meet at a shift of 0 and -1 px instead of -6
+  and -133 px; pairs, placements and verdicts are unchanged.
 - Seams are also scored by which map colour runs on across them (a
   chromaticity profile per edge). On the seven archives no pair or seam
   verdict changes, correct seams score higher, and one tied layout

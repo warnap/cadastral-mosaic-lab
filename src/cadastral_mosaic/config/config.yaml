@@ -120,6 +120,8 @@ fragment:
   inner_to: 0.8  # ... at most
   blank_colour: 0.003  # beyond it: map colour on at most this share
   blank_ink: 0.04  # ... and ink on at most this share
+  scale_agree: 0.02  # scale bar periods this close (share) are one scale;
+  # strips off the scale most fragments share are scaled to it
 
 matching:
   max_shift: 0.06  # full sheets: shift along a seam at most this share

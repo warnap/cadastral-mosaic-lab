@@ -5,7 +5,7 @@ import pytest
 
 from cadastral_mosaic.config import DEFAULT
 from cadastral_mosaic.content import MapContent
-from cadastral_mosaic.fragment import MapFragment
+from cadastral_mosaic.fragment import MapFragment, ScaleMatcher
 from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.layout.grid import ConnectionGrid
@@ -229,3 +229,28 @@ def test_a_field_colour_running_on_across_a_seam_lines_it_up() -> None:
     )
     assert abs(shift) <= 2
     assert score > 0.5
+
+
+def test_strips_are_scaled_to_the_scale_most_fragments_share() -> None:
+    ink = ink_map()[:, :WIDTH].copy()
+
+    def scaled_fragment(
+        number: int, period: float, whole: bool
+    ) -> MapFragment:
+        found = fragment(number, ink)
+        found.tick_period, found.whole_section = period, whole
+        return found
+
+    fragments = [
+        scaled_fragment(1, 60.0, True),
+        scaled_fragment(2, 60.5, True),
+        scaled_fragment(3, 50.0, False),  # a strip scanned smaller
+        scaled_fragment(4, 54.0, True),  # a whole section off: its frame
+    ]
+    matched, report = ScaleMatcher().match(fragments)
+    assert report.rescaled == {3: pytest.approx(60.25 / 50)}
+    assert report.mismatched == [4]
+    strip = matched[2]
+    assert strip.size == (round(WIDTH * 1.205), round(HEIGHT * 1.205))
+    assert strip.tick_period == pytest.approx(60.25)
+    assert matched[3] is fragments[3]  # reported, not scaled
