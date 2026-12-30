@@ -16,7 +16,6 @@ from PIL import Image
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.detection import FrameDetector, FrameSummary
-from cadastral_mosaic.plotting import FramePlots
 
 
 def detect_file(
@@ -30,17 +29,19 @@ def detect_file(
 
     For a worker process: with ``figures``, the overview and corner
     figures are drawn as JPEG thumbnails (and saved full size as PNG in
-    ``folder``, if given). A scan that cannot be analysed returns its
-    error.
+    ``folder``, if given); matplotlib is loaded only then. A scan that
+    cannot be read or analysed returns its error.
     """
-    with Image.open(path) as opened:
-        scan = np.asarray(opened.convert("RGB"))
     try:
+        with Image.open(path) as opened:
+            scan = np.asarray(opened.convert("RGB"))
         result = FrameDetector(config).detect(scan)
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         return FrameSummary(name=name, error=str(error))
     summary = result.summary(name)
     if figures:
+        from cadastral_mosaic.plotting import FramePlots
+
         drawn = FramePlots(config).render(scan, result, name, folder)
         summary.figures, summary.files = drawn
     return summary
