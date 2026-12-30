@@ -21,11 +21,12 @@
 - Layout files moved out of the package into the local `workdir/layouts/`.
 - The configuration models are pydantic models (frozen, strict types,
   unknown keys refused), so they validate themselves; the loader only
-  reads and merges YAML. A whole number given for a float parameter now
-  becomes a float (15 -> 15.0).
+  reads and merges YAML, and errors are pydantic's `ValidationError` (a
+  `ValueError`; the custom `ConfigError` and `config_from_dict` are gone).
+  A whole number given for a float parameter now becomes a float
+  (15 -> 15.0).
 - The configuration is split into its data models (`config.models`), its
-  loading and checking (`config.loader`: `load_config`,
-  `config_from_dict`) and the settings themselves (`config.settings`:
+  loading (`config.loader`: `load_config`) and the settings themselves (`config.settings`:
   `DEFAULT`); `__init__.py` files hold only imports.
 - Packages along stable domain boundaries: `config` (with its YAML),
   `ink`, `frame` (detection, lines, ink checks, bowed sides, scale bar)

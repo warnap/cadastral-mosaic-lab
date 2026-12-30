@@ -2,14 +2,9 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
-from cadastral_mosaic.config import (
-    DEFAULT,
-    DEFAULTS,
-    ConfigError,
-    config_from_dict,
-    load_config,
-)
+from cadastral_mosaic.config import DEFAULT, DEFAULTS, Config, load_config
 
 
 def write(tmp_path: Path, text: str) -> Path:
@@ -35,8 +30,8 @@ def test_a_file_overrides_only_what_it_names(tmp_path: Path) -> None:
     [
         ("matching:\n  min_crosings: 6\n", "min_crosings"),
         ("matchin:\n  min_crossings: 6\n", "matchin"),
-        ("matching: []\n", "mapping"),
-        ("matching:\n", "mapping"),
+        ("matching: []\n", "matching"),
+        ("matching:\n", "matching"),
         ("runtime:\n  workers: '4'\n", "runtime.workers"),
         ("runtime:\n  workers: 2.5\n", "runtime.workers"),
         ("runtime:\n  workers: true\n", "runtime.workers"),
@@ -47,19 +42,19 @@ def test_a_file_overrides_only_what_it_names(tmp_path: Path) -> None:
 def test_a_wrong_file_is_refused_naming_the_problem(
     tmp_path: Path, text: str, names: str
 ) -> None:
-    with pytest.raises(ConfigError, match=names):
+    with pytest.raises(ValidationError, match=names):
         load_config(write(tmp_path, text))
 
 
 def test_sections_given_directly_are_checked_too() -> None:
     values = yaml.safe_load(DEFAULTS.read_text())
-    with pytest.raises(ConfigError, match="extra"):
-        config_from_dict(values | {"extra": {}})
-    with pytest.raises(ConfigError, match="runtime"):
-        config_from_dict(values | {"runtime": None})
+    with pytest.raises(ValidationError, match="extra"):
+        Config.model_validate(values | {"extra": {}})
+    with pytest.raises(ValidationError, match="runtime"):
+        Config.model_validate(values | {"runtime": None})
 
 
 def test_a_float_parameter_takes_a_whole_number() -> None:
     values = yaml.safe_load(DEFAULTS.read_text())
     values["lines"]["peak"] = 1
-    assert config_from_dict(values).lines.peak == 1
+    assert Config.model_validate(values).lines.peak == 1
