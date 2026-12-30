@@ -19,6 +19,10 @@
   configuration section (`ink_check`, `bow`, `scale_bar`, `grid`,
   `strips`, `mending`).
 - Layout files moved out of the package into the local `workdir/layouts/`.
+- Packages along stable domain boundaries: `config` (with its YAML),
+  `ink`, `frame` (detection, lines, ink checks, bowed sides, scale bar)
+  and `layout` (layout files, grid, search, strips, mending); tests
+  follow the same packages.
 - Sides, corners, frame statuses, side sources, seam directions, seam
   kinds and flap sides are enums with `auto()` values instead of bare
   strings, and seam checks against the layout are `SeamCheck`s with a

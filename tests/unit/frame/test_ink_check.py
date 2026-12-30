@@ -1,7 +1,7 @@
 import numpy as np
 
+from cadastral_mosaic.frame.ink_check import InkVerifier
 from cadastral_mosaic.geometry import Side
-from cadastral_mosaic.ink_verification import InkVerifier
 
 SIZE = 2000  # the corner arm is 2% of it: 40 px
 

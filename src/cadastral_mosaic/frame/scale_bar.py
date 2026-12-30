@@ -11,7 +11,7 @@ from scipy import ndimage
 
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.geometry import SIDES, Side, outward_normal
-from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.ink.extraction import InkExtractor
 
 
 @dataclass(frozen=True)

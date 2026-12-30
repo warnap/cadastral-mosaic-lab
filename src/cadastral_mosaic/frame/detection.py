@@ -2,7 +2,7 @@
 
 1. On the working copy (``scan``), line segments of the dark pixels are
    grouped into lines per side and each side takes its frame line
-   (``line_detection``). A side without a line (a flap whose map runs to
+   (``frame.lines``). A side without a line (a flap whose map runs to
    the paper's edge) runs parallel to the opposite side along the sheet's
    edge. The quadrilateral is checked (convex, large enough, corners near
    right angles) and gets a status: ``ok``, ``ambiguous`` (a side weak or
@@ -30,8 +30,11 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from cadastral_mosaic.bowed_sides import SideFollower
 from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.frame.bowed_sides import SideFollower
+from cadastral_mosaic.frame.ink_check import InkCheck, InkVerifier
+from cadastral_mosaic.frame.lines import LineCandidate, LineDetector
+from cadastral_mosaic.frame.scale_bar import ScaleBar, TickPeriod
 from cadastral_mosaic.geometry import (
     SIDES,
     Line,
@@ -41,11 +44,8 @@ from cadastral_mosaic.geometry import (
     pixels,
     polygon_mask,
 )
-from cadastral_mosaic.ink_extraction import InkExtractor
-from cadastral_mosaic.ink_verification import InkCheck, InkVerifier
+from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.labels import label
-from cadastral_mosaic.line_detection import LineCandidate, LineDetector
-from cadastral_mosaic.scale_bar import ScaleBar, TickPeriod
 from cadastral_mosaic.scan import ScanPreparer, WorkCopy
 
 

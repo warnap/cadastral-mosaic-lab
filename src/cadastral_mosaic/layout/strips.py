@@ -19,7 +19,7 @@ import numpy as np
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.fragment import Key, MapFragment
 from cadastral_mosaic.geometry import Side
-from cadastral_mosaic.grid_search import Position, variants
+from cadastral_mosaic.layout.search import Position, variants
 from cadastral_mosaic.matching import (
     EdgeMatcher,
     Seam,

@@ -26,9 +26,9 @@ from scipy import ndimage
 
 from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config import DEFAULT, Config
-from cadastral_mosaic.frame_detection import FrameStatus
+from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side, view_from_side
-from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.warping import coons_grid, sample_image
 
 # The order edges are measured (and ties between cuts broken) in.

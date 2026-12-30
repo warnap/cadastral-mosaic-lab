@@ -38,10 +38,10 @@ from typing import Any
 import numpy as np
 
 from cadastral_mosaic import workdir
-from cadastral_mosaic.frame_detection import FrameStatus, FrameSummary
-from cadastral_mosaic.grid import Verdict
+from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
 from cadastral_mosaic.labels import label
-from cadastral_mosaic.layouts import Layout
+from cadastral_mosaic.layout.files import Layout
+from cadastral_mosaic.layout.grid import Verdict
 from cadastral_mosaic.matching import EdgeMatcher, SeamKind
 from cadastral_mosaic.pipeline import ArchivePipeline, ArchiveRun
 from cadastral_mosaic.workdir import number

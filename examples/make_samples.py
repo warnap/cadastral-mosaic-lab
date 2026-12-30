@@ -22,7 +22,7 @@ from PIL import Image
 
 from cadastral_mosaic import workdir
 from cadastral_mosaic.fragment import MapFragment, median_frame_width
-from cadastral_mosaic.frame_detection import FrameDetector
+from cadastral_mosaic.frame.detection import FrameDetector
 from cadastral_mosaic.workdir import number
 
 DATA = Path(__file__).resolve().parent / "data"

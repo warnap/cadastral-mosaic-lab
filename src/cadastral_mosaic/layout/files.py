@@ -18,9 +18,9 @@ import numpy as np
 import yaml
 
 from cadastral_mosaic import workdir
-from cadastral_mosaic.grid import ConnectionGrid
 from cadastral_mosaic.labels import parse
-from cadastral_mosaic.strips import FlapSide
+from cadastral_mosaic.layout.grid import ConnectionGrid
+from cadastral_mosaic.layout.strips import FlapSide
 
 GRID_ORIGIN = (-110, 98)  # section cell of the grid's (0, 0)
 SUFFIXES = (".json", ".yaml", ".yml")

@@ -6,9 +6,9 @@ import pytest
 from cadastral_mosaic.config import DEFAULT
 from cadastral_mosaic.content import MapContent
 from cadastral_mosaic.fragment import MapFragment
-from cadastral_mosaic.frame_detection import FrameStatus
+from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side
-from cadastral_mosaic.grid import ConnectionGrid
+from cadastral_mosaic.layout.grid import ConnectionGrid
 from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
 from cadastral_mosaic.warping import coons_grid
 

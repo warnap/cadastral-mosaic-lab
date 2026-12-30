@@ -13,6 +13,7 @@ import numpy as np
 from scipy import ndimage
 
 from cadastral_mosaic.config import DEFAULT, Config
+from cadastral_mosaic.frame.lines import LineDetector
 from cadastral_mosaic.geometry import (
     CORNERS,
     SIDES,
@@ -23,9 +24,8 @@ from cadastral_mosaic.geometry import (
     offsets_across,
     outward_normal,
 )
-from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.labels import label
-from cadastral_mosaic.line_detection import LineDetector
 
 
 @dataclass(frozen=True)

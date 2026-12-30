@@ -8,14 +8,14 @@ import pytest
 from PIL import Image, ImageDraw
 
 from cadastral_mosaic.config import DEFAULT
-from cadastral_mosaic.frame_detection import (
+from cadastral_mosaic.frame.detection import (
     FrameDetector,
     FrameResult,
     FrameStatus,
     SideSource,
 )
 from cadastral_mosaic.geometry import Side
-from cadastral_mosaic.ink_extraction import InkExtractor
+from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.plotting import FramePlots
 from cadastral_mosaic.scan import ScanPreparer
 

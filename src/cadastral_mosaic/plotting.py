@@ -16,7 +16,7 @@ from scipy import ndimage
 
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.content import Laid, Placed, VillageArea, mosaic_images
-from cadastral_mosaic.frame_detection import (
+from cadastral_mosaic.frame.detection import (
     FrameDetector,
     FrameResult,
     FrameStatus,

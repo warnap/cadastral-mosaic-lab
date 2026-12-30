@@ -17,9 +17,9 @@ from cadastral_mosaic import workdir
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.export import FragmentSource
 from cadastral_mosaic.fragment import MapFragment, median_frame_width
-from cadastral_mosaic.frame_detection import FrameSummary, detect_files
-from cadastral_mosaic.grid import ConnectionGrid, SeamCheck, Verdict
-from cadastral_mosaic.layouts import Layout
+from cadastral_mosaic.frame.detection import FrameSummary, detect_files
+from cadastral_mosaic.layout.files import Layout
+from cadastral_mosaic.layout.grid import ConnectionGrid, SeamCheck, Verdict
 from cadastral_mosaic.workdir import number
 
 

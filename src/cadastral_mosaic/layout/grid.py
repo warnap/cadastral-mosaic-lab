@@ -2,8 +2,8 @@
 
 Connections can be declared by hand (``connect`` for full sheets,
 ``attach`` for strips and flaps) and the rest is searched: full sheets
-on the grid of sections (``grid_search``), then strips and declared
-flaps (``strips``); seams are mended last (``mending``).
+on the grid of sections (``search``), then strips and declared flaps
+(``strips``); seams are mended last (``mending``).
 """
 
 from dataclasses import dataclass
@@ -12,22 +12,22 @@ from enum import Enum, auto
 from cadastral_mosaic.config import DEFAULT, Config
 from cadastral_mosaic.fragment import Key, MapFragment, split_full
 from cadastral_mosaic.geometry import Side
-from cadastral_mosaic.grid_search import (
+from cadastral_mosaic.labels import label
+from cadastral_mosaic.layout.mending import SeamMender
+from cadastral_mosaic.layout.search import (
     Cell,
     Connection,
     LayoutReport,
     LayoutSearch,
     Position,
 )
-from cadastral_mosaic.labels import label
-from cadastral_mosaic.matching import Seam, SeamDirection, SeamKind
-from cadastral_mosaic.mending import SeamMender
-from cadastral_mosaic.strips import (
+from cadastral_mosaic.layout.strips import (
     Attachment,
     FlapPlacer,
     FlapSide,
     StripPlacer,
 )
+from cadastral_mosaic.matching import Seam, SeamDirection, SeamKind
 
 
 class Verdict(Enum):
