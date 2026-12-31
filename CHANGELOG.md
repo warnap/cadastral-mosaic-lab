@@ -45,10 +45,8 @@
   parsed from layout files, which are unchanged.
 - `pipeline.ArchivePipeline` runs the stages for one archive; the archive
   notebook and the benchmark use it.
-- Notebook 04 shows the way from the scans to the mosaic: the frame on
-  every scan, the sheets joined, the village boundary. The list of seams
-  and the export moved to notebook 05; the per-scan editing stages,
-  shown on samples in notebooks 01-02, were dropped.
+- The archive notebook gave way to notebook 04, the finished map: it
+  runs the pipeline on an archive, saves the map and shows every seam.
 - `validate_mosaics` became `benchmark`: it scores every archive against
   its layout file (neighbour pairs joined, wrong seams, sheets placed)
   and writes every frame and seam to JSON for comparing runs.
@@ -59,10 +57,10 @@
   (`ConnectionGrid.connect`); strips and flaps can be attached
   (`ConnectionGrid.attach`).
 - Example notebooks on small samples: ink extraction, line detection,
-  fragment matching; and on a local archive: the pipeline and the
-  finished map (`ArchivePipeline.export`) with every seam at full
-  resolution and its data (`ArchivePipeline.seam_places`, `SeamPlots`).
-- Georeferencing (`georeference`, notebook 06): the finished map fitted
+  fragment matching; and on a local archive: the finished map
+  (`ArchivePipeline.export`) with every seam at full resolution and its
+  data (`ArchivePipeline.seam_places`, `SeamPlots`).
+- Georeferencing (`georeference`, notebook 05): the finished map fitted
   to pairs of points on GUGiK's orthophoto (EPSG:2180), checked by
   residuals and an overlay, saved as a world file.
 - A guide to downloading scans by hand from the archive portal.

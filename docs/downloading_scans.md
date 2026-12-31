@@ -56,7 +56,7 @@ unzip -l /path/to/cadastral-mosaic-lab/workdir/Bartne.zip   # check
 
 The archive is unpacked into `workdir/scans/Bartne/` the first time it
 is used (again whenever the ZIP is newer). Then run the pipeline, e.g.
-`examples/04_archive_pipeline.ipynb` with `ARCHIVE = "Bartne"`.
+`examples/04_finished_map.ipynb` with `ARCHIVE = "Bartne"`.
 
 ## 4. Credit the source
 
