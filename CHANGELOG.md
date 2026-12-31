@@ -53,6 +53,8 @@
   dilation, block means (`downscale_local_mean`), small strokes
   dropped by `remove_small_objects` and the boundary's red pieces
   measured by `regionprops`; results unchanged.
+- One bilinear sampler, `warping.map_channels`, serves straightening,
+  bending and georeferencing; results unchanged.
 - Sheets are straightened in parallel processes (`runtime.workers`), as
   frames are detected, and the exported PNG is compressed fast
   (`export.png_compression`): on Bartne straightening takes 22 s instead

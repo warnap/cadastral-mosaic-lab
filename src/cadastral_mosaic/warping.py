@@ -1,6 +1,7 @@
 """Resampling images: straightening frames and bending fragments."""
 
 import numpy as np
+from numpy.typing import DTypeLike
 from scipy import ndimage
 from skimage.transform import ProjectiveTransform, warp
 
@@ -61,24 +62,41 @@ def coons_grid(
     return np.stack([points[..., 1], points[..., 0]])
 
 
+def map_channels(
+    image: np.ndarray,
+    coordinates: np.ndarray,
+    *,
+    mode: str = "constant",
+    output: DTypeLike | None = None,
+) -> np.ndarray:
+    """Return an image sampled bilinearly at coordinates (rows, columns).
+
+    Each channel, if any, is sampled alike and stays last; ``mode`` and
+    ``output`` go to ``ndimage.map_coordinates``, outside is 0.
+    """
+    planes = image[..., None] if image.ndim == 2 else image
+    sampled = [
+        ndimage.map_coordinates(
+            planes[..., channel],
+            coordinates,
+            output=output,
+            order=1,
+            mode=mode,
+            cval=0,
+        )
+        for channel in range(planes.shape[2])
+    ]
+    return sampled[0] if image.ndim == 2 else np.stack(sampled, axis=-1)
+
+
 def sample_image(image: np.ndarray, grid: np.ndarray) -> np.ndarray:
     """Return an image sampled at grid points (coons_grid), 0 to 1.
 
     Bytes are scaled to 0-1; outside the image is 0.
     """
     scale = 1 / 255 if image.dtype == np.uint8 else 1.0
-    if image.ndim == 2:
-        sampled = ndimage.map_coordinates(
-            image, grid, output=np.float32, order=1, cval=0
-        )
-        return sampled * scale
-    channels = [
-        ndimage.map_coordinates(
-            image[..., channel], grid, output=np.float32, order=1, cval=0
-        )
-        for channel in range(image.shape[2])
-    ]
-    return (np.stack(channels, axis=-1) * scale).astype(np.float32)
+    sampled = map_channels(image, grid, output=np.float32)
+    return (sampled * scale).astype(np.float32)
 
 
 def bend_image(
@@ -112,16 +130,8 @@ def bend_image(
             weight = np.clip(1 - depth / fade_px, 0, 1)
             across += (shift * factor + tilt * columns) * weight
     grid = np.stack([rows - down, columns - across])
-    if image.ndim == 2:
-        bent = ndimage.map_coordinates(image, grid, order=1, mode="nearest")
-        return bent.astype(image.dtype)
-    channels = [
-        ndimage.map_coordinates(
-            image[..., channel], grid, order=1, mode="nearest"
-        )
-        for channel in range(image.shape[2])
-    ]
-    return np.stack(channels, axis=-1).astype(image.dtype)
+    bent = map_channels(image, grid, mode="nearest")
+    return bent.astype(image.dtype)
 
 
 def rectify(image: np.ndarray, corners: np.ndarray) -> np.ndarray | None:

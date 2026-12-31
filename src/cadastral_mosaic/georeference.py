@@ -20,10 +20,10 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage
 
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
+from cadastral_mosaic.warping import map_channels
 
 Point = tuple[float, float]
 Pair = tuple[Point, Point]  # (column, row) on the map, (easting, northing)
@@ -188,10 +188,6 @@ class Georeferencer:
         grid_east, grid_north = np.meshgrid(eastings, northings)
         ground = np.column_stack([grid_east.ravel(), grid_north.ravel()])
         pixels = transform.pixels(ground) * scale - 0.5  # to pixel centres
-        coordinates = [pixels[:, 1], pixels[:, 0]]
-        warped = np.zeros((rows * columns, 4), dtype=image.dtype)
-        for channel in range(4):
-            warped[:, channel] = ndimage.map_coordinates(
-                image[:, :, channel], coordinates, order=1, cval=0
-            )
+        coordinates = np.stack([pixels[:, 1], pixels[:, 0]])
+        warped = map_channels(image[..., :4], coordinates)
         return warped.reshape(rows, columns, 4)
