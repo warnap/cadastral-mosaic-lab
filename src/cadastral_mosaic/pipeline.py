@@ -30,6 +30,7 @@ from cadastral_mosaic.frame.detection import FrameSummary
 from cadastral_mosaic.layout.files import Layout
 from cadastral_mosaic.layout.grid import ConnectionGrid, SeamCheck, Verdict
 from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
+from cadastral_mosaic.paper import Levelling
 from cadastral_mosaic.workdir import number
 
 Box = tuple[float, float, float, float]  # left, top, right, bottom
@@ -172,12 +173,18 @@ class ArchivePipeline:
             ]
         return run
 
-    def export(self, run: ArchiveRun, path: Path) -> tuple[int, int]:
-        """Save the finished map of a laid-out run as a PNG at ``path``.
+    def export(
+        self,
+        run: ArchiveRun,
+        paths: dict[Levelling, Path],
+        scale: float = 1.0,
+    ) -> tuple[int, int]:
+        """Save the finished map of a laid-out run, a PNG per levelling.
 
         The map is cut on the village boundary, re-straightened from the
-        scans at their resolution with the seams mended. Return its width
-        and height.
+        scans at ``scale`` times their resolution with the seams mended;
+        the images differ only in how the paper is levelled (``paths``).
+        Return the width and height.
         """
         grid = run.grid
         assert grid is not None, "lay the fragments out first"
@@ -189,14 +196,19 @@ class ArchivePipeline:
             grid.laid,
             area.inside,
             run.sources(),
-            1 / run.scale,
-            path,
+            scale / run.scale,
+            paths,
             area,
             grid.bends,
         )
 
-    def seam_places(self, run: ArchiveRun) -> list[SeamPlace]:
+    def seam_places(
+        self, run: ArchiveRun, scale: float = 1.0
+    ) -> list[SeamPlace]:
         """Return every place where two laid fragments meet on the PNG.
+
+        Positions on a map exported at ``scale`` times the scans'
+        resolution.
 
         First the grid's seams, in the order it laid them; then the
         fragments that touch (no further apart than ``export.contact``)
@@ -210,7 +222,7 @@ class ArchivePipeline:
             boxes[key] = (left, top, left + width, top + height)
         left_edge = min(box[0] for box in boxes.values())
         top_edge = min(box[1] for box in boxes.values())
-        factor = 1 / run.scale
+        factor = scale / run.scale
 
         def on_png(column: float, row: float) -> tuple[float, float]:
             return (column - left_edge) * factor, (row - top_edge) * factor

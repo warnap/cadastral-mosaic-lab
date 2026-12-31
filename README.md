@@ -22,12 +22,13 @@ how the sheets fit together.
 | Fragment matching | Straightened sheets are compared edge to edge: windowed correlation of ink profiles, and lines crossing both edges matched in position and direction, scored against chance. A short fragment slides along an edge to where it belongs. | [03_fragment_matching](examples/03_fragment_matching.ipynb) |
 | Connection grid | A beam search lays the sheets out on the grid of survey sections; strips are added where their crossings match well beyond chance; connections can also be declared by hand. Seams are mended by bending the sheets near their edges. | [04_finished_map](examples/04_finished_map.ipynb) |
 | The finished map | The map is separated from blank paper and notes, the village boundary (a red line) is closed and the map cut on it, then exported at the scans' resolution; shown as a whole, then every place where two sheets were joined at full resolution, with each seam's data (what placed it, score, matched crossings, residual after mending, the layout's verdict). | [04_finished_map](examples/04_finished_map.ipynb) |
-| Georeference | The finished map placed on the ground: an affine transform fitted to pairs of points read on the map and on GUGiK's orthophoto (Geoportal WMS, EPSG:2180), checked by residuals and an overlay, saved as a world file for QGIS. | [05_georeference](examples/05_georeference.ipynb) |
+| Paper levelling | An experiment: each scan's paper colour is modelled on its paper alone (inside the frame; no ink, map colour, washes or stains) and divided out before sharpening; variants come from one export, pixel for pixel alike, and the paper's step across every seam is measured (ΔL*, ΔE). On Bartne it evens some seams and harms others. | [05_paper_levelling](examples/05_paper_levelling.ipynb) |
+| Georeference | The finished map placed on the ground: an affine transform fitted to pairs of points read on the map and on GUGiK's orthophoto (Geoportal WMS, EPSG:2180), checked by residuals and an overlay, saved as a world file for QGIS. | [06_georeference](examples/06_georeference.ipynb) |
 
 Notebooks 01–03 run on small samples in `examples/data`; notebook 04 runs
 the whole pipeline on an archive of scans kept locally (see below), saves
-the finished map and shows its seams, and notebook 05 places it on the
-ground.
+the finished map and shows its seams, notebook 05 tries levelling the
+paper and notebook 06 places the map on the ground.
 [docs/architecture.md](docs/architecture.md) describes the modules and
 how data flows between them.
 

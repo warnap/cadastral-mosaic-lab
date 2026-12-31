@@ -267,6 +267,21 @@ class ExportConfig(Section):
     sharpen_amount: float
 
 
+class PaperConfig(Section):
+    """Levelling the paper for the export, and measuring it on seams."""
+
+    near: PositiveInt
+    smooth: float
+    reduce: PositiveInt
+    brighter: float
+    min_cover: float
+    max_gain: float
+    seam_near: int
+    seam_far: PositiveInt
+    seam_window: PositiveInt
+    seam_samples: PositiveInt
+
+
 class GeoreferenceConfig(Section):
     """Orthophotos to place the finished map on the ground."""
 
@@ -314,5 +329,6 @@ class Config(Section):
     content: ContentConfig
     boundary: BoundaryConfig
     export: ExportConfig
+    paper: PaperConfig
     georeference: GeoreferenceConfig
     plotting: PlottingConfig

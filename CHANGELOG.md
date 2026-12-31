@@ -60,6 +60,12 @@
   fragment matching; and on a local archive: the finished map
   (`ArchivePipeline.export`) with every seam at full resolution and its
   data (`ArchivePipeline.seam_places`, `SeamPlots`).
+- Paper levelling (`paper`, notebook 05), an experiment: each scan's
+  paper colour is modelled on its paper alone and divided out before
+  sharpening; the export saves several levellings from one pass, pixel
+  for pixel alike, and the paper's step across every seam is measured.
+  On Bartne it evens some seams and harms others, so the finished map
+  keeps the scans' own colours.
 - Georeferencing (`georeference`, notebook 05): the finished map fitted
   to pairs of points on GUGiK's orthophoto (EPSG:2180), checked by
   residuals and an overlay, saved as a world file.
@@ -97,6 +103,9 @@
 - A configuration file that is not a mapping of sections, or zero
   workers, is refused when loading.
 - Benchmark runs started in the same minute no longer share a folder.
+- Seams of the exported map no longer show a dark band with a bright
+  halo: the frame line left along a fragment's edges is replaced by the
+  paper next to it before sharpening, and only gaps are painted over.
 - A scan that cannot be read (e.g. a broken JPEG) returns its error
   instead of stopping the detection of every other scan.
 - A frame side no longer moves out to the ragged ends of parcel lines
