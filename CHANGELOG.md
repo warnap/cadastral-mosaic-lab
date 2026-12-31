@@ -77,6 +77,8 @@
 
 ### Added
 
+- Notebook 07: the village sketch from an archive's cover as a mask,
+  scaled by its grid of sections and laid on the mosaic (an experiment).
 - Connections between full sheets can be declared by hand
   (`ConnectionGrid.connect`); strips and flaps can be attached
   (`ConnectionGrid.attach`).
