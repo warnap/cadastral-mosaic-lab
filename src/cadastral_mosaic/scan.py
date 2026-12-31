@@ -175,15 +175,9 @@ class ScanPreparer:
         scale = self.config.background_scale
         size = self.config.background_filter
         small = balanced[::scale, ::scale]
-        channels = [
-            ndimage.uniform_filter(
-                ndimage.maximum_filter(small[..., channel], size), size
-            )
-            for channel in range(3)
-        ]
-        image = Image.fromarray(
-            (np.stack(channels, -1) * 255).astype(np.uint8)
-        )
+        brightest = ndimage.maximum_filter(small, size, axes=(0, 1))
+        background = ndimage.uniform_filter(brightest, size, axes=(0, 1))
+        image = Image.fromarray((background * 255).astype(np.uint8))
         resized = image.resize((width, height), Image.Resampling.BILINEAR)
         return np.maximum(np.asarray(resized, dtype=np.float32) / 255, 0.05)
 

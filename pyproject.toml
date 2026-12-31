@@ -38,8 +38,29 @@ line-length = 79
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "D", "TID"]
+select = [
+    "E", "F", "I", "B", "UP", "SIM", "RUF", "D", "TID",
+    "C901",  # complexity
+    "PLR0912",  # branches
+    "PLR0913",  # parameters
+    "PLR0914",  # local variables
+    "PLR0915",  # statements
+    "PLR0917",  # positional parameters
+]
+# Only the preview rules selected by name (too many locals, positional).
+preview = true
+explicit-preview-rules = true
 ignore = ["D100", "D104", "D105", "D107", "D203", "D213"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 8
+max-positional-args = 5
+max-locals = 15
+max-statements = 25
+max-branches = 10
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"

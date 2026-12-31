@@ -7,12 +7,29 @@ frame is 25 ticks wide, whatever the scan's resolution.
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import ndimage
+from scipy import ndimage, signal
 
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
-from cadastral_mosaic.geometry import SIDES, Side, outward_normal
+from cadastral_mosaic.geometry import SIDES, Side, across_line, outward_normal
 from cadastral_mosaic.ink.extraction import InkExtractor
+
+
+def largest_agreeing(periods: list[float], agree: float) -> list[float]:
+    """Return the largest group of periods within ``agree`` of one of them.
+
+    The first such group wins a tie; empty when there are no periods.
+    """
+    best: list[float] = []
+    for candidate in periods:
+        members = [
+            period
+            for period in periods
+            if abs(period / candidate - 1) <= agree
+        ]
+        if len(members) > len(best):
+            best = members
+    return best
 
 
 @dataclass(frozen=True)
@@ -66,11 +83,12 @@ class ScaleBar:
             round(settings.near * short),
             round(settings.far * short) + 1,
         )
-        columns = (
-            start[0] + along[:, None] * direction[0] + offsets * outwards[0]
+        band = ndimage.map_coordinates(
+            ink,
+            across_line(start, direction, outwards, along, offsets),
+            order=1,
+            cval=0,
         )
-        rows = start[1] + along[:, None] * direction[1] + offsets * outwards[1]
-        band = ndimage.map_coordinates(ink, [rows, columns], order=1, cval=0)
         profile = self.inks.counted(band).mean(axis=1)
         window = max(3, round(settings.detrend * short) | 1)
         profile = profile - ndimage.median_filter(profile, window)
@@ -81,9 +99,7 @@ class ScaleBar:
     def _period(self, profile: np.ndarray, ink: np.ndarray) -> TickPeriod:
         """Return the period a profile repeats with, and how clearly."""
         settings = self.config
-        correlation = np.correlate(profile, profile, "full")[
-            profile.size - 1 :
-        ]
+        correlation = signal.correlate(profile, profile)[profile.size - 1 :]
         if correlation[0] <= 0:
             return TickPeriod(None, 0.0)
         correlation = correlation / correlation[0]
@@ -114,13 +130,5 @@ class ScaleBar:
             if tick.period is not None
             and tick.strength >= self.config.strength
         ]
-        best: list[float] = []
-        for candidate in strong:
-            members = [
-                period
-                for period in strong
-                if abs(period / candidate - 1) <= self.config.agree
-            ]
-            if len(members) > len(best):
-                best = members
+        best = largest_agreeing(strong, self.config.agree)
         return float(np.median(best)) if len(best) >= 2 else None

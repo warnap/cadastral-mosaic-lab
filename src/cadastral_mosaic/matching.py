@@ -261,78 +261,129 @@ class EdgeMatcher:
         of them; -1 with fewer than ``min_windows``. All shifts at once,
         from running sums. Return the scores and the windows counted.
         """
-        settings = self.config
         values_first = first.astype(np.float64)
         values_second = second.astype(np.float64)
-        count_first, count_second = values_first.size, values_second.size
-        size = max(24, round(settings.window * min(count_first, count_second)))
-        step = max(1, size // 2)
         shifts = np.asarray(shifts, dtype=int)
-        low = np.maximum(0, shifts)
-        span = np.minimum(count_first, shifts + count_second) - low
-        count = np.where(span >= size, (span - size) // step + 1, 0)
-        starts = low[:, None] + step * np.arange(max(1, count.max()))
-        valid = np.arange(starts.shape[1]) < count[:, None]
-        if count_first < size or count_second < size:
+        found = self._windows(values_first.size, values_second.size, shifts)
+        if found is None:
             return (
                 np.full(shifts.size, -1.0),
                 np.zeros(shifts.size, dtype=int),
             )
-        # Windows that do not fit are ignored; keep their indices in range.
-        starts = np.where(valid, starts, low[:, None]).clip(
-            0, count_first - size
+        starts, at_second, valid, size = found
+        mean_product = self._mean_products(
+            values_first, values_second, shifts, starts, size
         )
+        correlation, inked = self._correlation(
+            valid,
+            self._window_stats(values_first, starts, size),
+            self._window_stats(values_second, at_second, size),
+            mean_product,
+        )
+        return self._scored(correlation, inked.sum(axis=1))
 
-        def running(values: np.ndarray) -> np.ndarray:
-            return np.concatenate([[0.0], np.cumsum(values)])
+    def _correlation(
+        self,
+        valid: np.ndarray,
+        first: tuple[np.ndarray, np.ndarray],
+        second: tuple[np.ndarray, np.ndarray],
+        mean_product: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return each window's correlation, and which windows have ink.
 
-        def window(sums: np.ndarray, at: np.ndarray) -> np.ndarray:
-            return (sums[at + size] - sums[at]) / size
-
-        at_second = (starts - shifts[:, None]).clip(0, count_second - size)
-        mean_first = window(running(values_first), starts)
-        mean_second = window(running(values_second), at_second)
-        variance_first = (
-            window(running(values_first * values_first), starts)
-            - mean_first * mean_first
-        )
-        variance_second = (
-            window(running(values_second * values_second), at_second)
-            - mean_second * mean_second
-        )
-        # Products of first with second moved by each shift, summed along.
-        padded = np.concatenate(
-            [np.zeros(count_first), values_second, np.zeros(count_first)]
-        )
-        moved = np.lib.stride_tricks.sliding_window_view(padded, count_first)[
-            count_first - shifts
-        ]
-        product = values_first[None, :] * moved  # zero where second is not
-        product_sums = np.concatenate(
-            [np.zeros((shifts.size, 1)), np.cumsum(product, axis=1)], axis=1
-        )
-        rows = np.arange(shifts.size)[:, None]
-        mean_product = (
-            product_sums[rows, starts + size] - product_sums[rows, starts]
-        ) / size
+        ``first`` and ``second`` are the windows' means and variances; a
+        window has ink in both with a spread of at least ``min_signal``.
+        """
+        mean_first, variance_first = first
+        mean_second, variance_second = second
         spread_first = np.sqrt(np.maximum(variance_first, 0))
         spread_second = np.sqrt(np.maximum(variance_second, 0))
         inked = (
             valid
-            & (spread_first >= settings.min_signal)
-            & (spread_second >= settings.min_signal)
+            & (spread_first >= self.config.min_signal)
+            & (spread_second >= self.config.min_signal)
         )
-        windows = inked.sum(axis=1)
         correlation = np.where(
             inked,
             (mean_product - mean_first * mean_second)
             / np.maximum(spread_first * spread_second, 1e-12),
             0,
         )
+        return correlation, inked
+
+    def _windows(
+        self, count_first: int, count_second: int, shifts: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int] | None:
+        """Return the windows of each shift: starts on both, which fit, size.
+
+        None when a profile is shorter than a window.
+        """
+        size = max(
+            24, round(self.config.window * min(count_first, count_second))
+        )
+        step = max(1, size // 2)
+        low = np.maximum(0, shifts)
+        span = np.minimum(count_first, shifts + count_second) - low
+        count = np.where(span >= size, (span - size) // step + 1, 0)
+        starts = low[:, None] + step * np.arange(max(1, count.max()))
+        valid = np.arange(starts.shape[1]) < count[:, None]
+        if count_first < size or count_second < size:
+            return None
+        # Windows that do not fit are ignored; keep their indices in range.
+        starts = np.where(valid, starts, low[:, None]).clip(
+            0, count_first - size
+        )
+        at_second = (starts - shifts[:, None]).clip(0, count_second - size)
+        return starts, at_second, valid, size
+
+    @staticmethod
+    def _window_stats(
+        values: np.ndarray, at: np.ndarray, size: int
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return the mean and variance of windows starting at ``at``."""
+
+        def window(squared: bool) -> np.ndarray:
+            terms = values * values if squared else values
+            sums = np.cumulative_sum(terms, include_initial=True)
+            return (sums[at + size] - sums[at]) / size
+
+        mean = window(squared=False)
+        return mean, window(squared=True) - mean * mean
+
+    @staticmethod
+    def _mean_products(
+        first: np.ndarray,
+        second: np.ndarray,
+        shifts: np.ndarray,
+        starts: np.ndarray,
+        size: int,
+    ) -> np.ndarray:
+        """Return the mean product of first and moved second per window."""
+        count = first.size
+        # Products of first with second moved by each shift, summed along.
+        padded = np.concatenate([np.zeros(count), second, np.zeros(count)])
+        moved = np.lib.stride_tricks.sliding_window_view(padded, count)[
+            count - shifts
+        ]
+        product = first[None, :] * moved  # zero where second is not
+        sums = np.cumulative_sum(product, axis=1, include_initial=True)
+        rows = np.arange(shifts.size)[:, None]
+        return (sums[rows, starts + size] - sums[rows, starts]) / size
+
+    def _scored(
+        self, correlation: np.ndarray, windows: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return the scores of windows' correlations, and their count.
+
+        The mean over the windows with ink, weighted up to
+        ``full_windows`` of them; -1 with fewer than ``min_windows``.
+        """
         mean = correlation.sum(axis=1) / np.maximum(windows, 1)
         # Few windows with ink prove little: full weight from full_windows.
-        score = mean * np.minimum(1.0, windows / settings.full_windows)
-        return np.where(windows >= settings.min_windows, score, -1.0), windows
+        score = mean * np.minimum(1.0, windows / self.config.full_windows)
+        return np.where(
+            windows >= self.config.min_windows, score, -1.0
+        ), windows
 
     def match(
         self, first: np.ndarray, second: np.ndarray, centre: int = 0
@@ -409,22 +460,9 @@ class EdgeMatcher:
         mine, theirs = where.sides
         first_edge, second_edge = first.edges[mine], second.edges[theirs]
         centre = round(offset * first_edge.profile.size / 2)
-        _, correlation, windows = self.match(
-            first_edge.profile, second_edge.profile, centre
+        correlation, windows = self._best_correlation(
+            first_edge, second_edge, centre
         )
-        # Where the map's area begins or ends along the side counts too (a
-        # boundary or wash running on, without ink lines across it).
-        _, by_area, area_windows = self.match(
-            first_edge.area, second_edge.area, centre
-        )
-        if by_area > correlation:
-            correlation, windows = by_area, area_windows
-        # Which colour runs on counts too: fields keep their wash across.
-        _, by_colour, colour_windows = self.match_colours(
-            first_edge.colours, second_edge.colours, centre
-        )
-        if by_colour > correlation:
-            correlation, windows = by_colour, colour_windows
         positions = first_edge.positions, second_edge.positions
         length = min(first_edge.profile.size, second_edge.profile.size)
         shift, matched = self.refine_shift(*positions, length, centre)
@@ -446,6 +484,28 @@ class EdgeMatcher:
             offset=offset,
             chance=chance,
         )
+
+    def _best_correlation(
+        self, first: FragmentEdge, second: FragmentEdge, centre: int
+    ) -> tuple[float, int]:
+        """Return the highest of the edges' correlations, and its windows.
+
+        Of the ink; of where the map's area begins or ends along the side
+        (a boundary or wash running on, without ink lines across it); and
+        of which colour runs on (fields keep their wash across).
+        """
+        _, correlation, windows = self.match(
+            first.profile, second.profile, centre
+        )
+        _, by_area, area_windows = self.match(first.area, second.area, centre)
+        if by_area > correlation:
+            correlation, windows = by_area, area_windows
+        _, by_colour, colour_windows = self.match_colours(
+            first.colours, second.colours, centre
+        )
+        if by_colour > correlation:
+            correlation, windows = by_colour, colour_windows
+        return correlation, windows
 
     def correlation_at(
         self, first: FragmentEdge, second: FragmentEdge, shift: int

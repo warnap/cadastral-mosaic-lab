@@ -47,9 +47,11 @@ flowchart LR
 | `layout.strips` | `StripPlacer`, `FlapPlacer` | Strips added where their crossings run on or flush with an edge; declared flaps. |
 | `layout.mending` | `SeamMender` | Seams mended by bending the fragments near them. |
 | `content` | `MapContent` → `VillageArea` | The map's content on the mosaic; the village boundary closed. |
-| `export` | `MapExporter` | The map re-straightened from the scans at full size, seams painted over, cut on the boundary. |
-| `plotting` | `FramePlots`, `MosaicPlots` | All figures. Only `plotting` imports matplotlib and only `frame.batch` imports `plotting` (a test checks it), so no algorithm depends on the figures. |
-| `pipeline` | `ArchivePipeline` → `ArchiveRun` | The stages in order for one archive. |
+| `export` | `MapExporter` | The map re-straightened from the scans at full size, the frame line along edges replaced by paper, gaps painted over, cut on the boundary; one image per levelling of the paper. |
+| `paper` | `PaperLeveller` → `PaperModel`, `SeamColourMeter`, `Levelling` | Each scan's paper colour modelled on its paper alone and divided out for the export; the paper's step across seams measured. |
+| `georeference` | `Georeferencer` → `WorldTransform` | The finished map on the ground: an affine fit to pairs of points, residuals, a world file; orthophotos from a WMS and the map warped onto them. |
+| `plotting` | `FramePlots`, `MosaicPlots`, `SeamPlots` | All figures. Only `plotting` imports matplotlib and only `frame.batch` imports `plotting` (a test checks it), so no algorithm depends on the figures. |
+| `pipeline` | `ArchivePipeline` → `ArchiveRun`, `SeamPlace` | The stages in order for one archive; the finished map exported as a PNG and where its seams run on it. |
 | `benchmark` | `ArchiveScore`, CLI | Runs every archive with a layout file and scores it against the layout; `--edges` adds the edge report. |
 | `edge_report` | `EdgeReporter` → `EdgeReport` | Every edge against every other before joining (by the grid's rules), where each scan lies, the scans that fit nowhere. |
 | `diagnose` | CLI | The edge report of one archive, printed and written to JSON. |
@@ -87,6 +89,7 @@ benchmark JSON). A label is the member's name in plain words, e.g.
 | `SeamDirection` | `matching` | right, below | `sides`, `along` |
 | `SeamKind` | `matching` | grid, strip, fit, layout | |
 | `FlapSide` | `layout.strips` | left of, right of, above, below | `sheet_side` |
+| `Levelling` | `paper` | none, global, local | |
 
 ## Conventions
 

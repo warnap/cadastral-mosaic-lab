@@ -10,6 +10,9 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy import ndimage
+from skimage.draw import line as draw_line
+from skimage.measure import regionprops
+from skimage.morphology import remove_small_objects, skeletonize
 
 from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config.models import Config
@@ -116,22 +119,48 @@ class MapContent:
 
         This is the content's extent, not the village boundary (see
         village_area). The map is its colour, its washes wider than
-        ``wash`` (grey woods, waste land) and its pale parcels: where thin
-        ink strokes (pieces of ``stroke`` px or more, without the frame
-        lines at the fragments' edges) cover ``density`` of a square
-        ``around`` wide. Bold lettering, stamps, signatures and blank
-        paper are not. Then specks narrower than ``open`` are dropped,
-        gaps of ``close`` bridged, holes filled, necks narrower than
-        ``neck`` cut, small pieces dropped and the rest grown by
-        ``margin`` (its boundary line).
+        ``wash`` (grey woods, waste land) and its pale parcels (see
+        _parcels). Bold lettering, stamps, signatures and blank paper are
+        not. Then specks narrower than ``open`` are dropped, gaps of
+        ``close`` bridged, holes filled, necks narrower than ``neck`` cut,
+        small pieces dropped and the rest grown by ``margin`` (its
+        boundary line).
         """
         settings = self.settings
+        coloured, washed, inked, covered = self._classes(placed, laid)
+        washes = ndimage.binary_opening(
+            washed, iterations=self.pixels(settings.wash)
+        )
+        content = coloured | washes | self._parcels(inked)
+        for operation, share in (
+            (ndimage.binary_opening, settings.open),
+            (ndimage.binary_closing, settings.close),
+        ):
+            content = operation(content, iterations=self.pixels(share))
+        content = ndimage.binary_opening(
+            ndimage.binary_fill_holes(content),
+            iterations=self.pixels(settings.neck),
+        )
+        grown = ndimage.binary_dilation(
+            self._large_pieces(content),
+            iterations=self.pixels(settings.margin),
+        )
+        # Thin gaps between neighbouring fragments belong to the map too.
+        return grown & ndimage.binary_closing(
+            covered, iterations=settings.seam_gap
+        )
+
+    def _classes(
+        self, placed: Placed, laid: Laid
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Return the mosaic's map colour, washes, thin ink and cover.
+
+        Ink at the fragments' edges (their frame lines) is left out.
+        """
         bounds = MosaicBounds.of(placed, laid)
-        shape = bounds.shape
-        coloured = np.zeros(shape, dtype=bool)
-        washed = np.zeros(shape, dtype=bool)
-        inked = np.zeros(shape, dtype=bool)
-        covered = np.zeros(shape, dtype=bool)
+        coloured, washed, inked, covered = (
+            np.zeros(bounds.shape, dtype=bool) for _ in range(4)
+        )
         edge = round(self.config.scan.edge * self.sheet_width)
         for key, position in placed.items():
             fragment = laid[key]
@@ -145,10 +174,18 @@ class MapContent:
             inner[edge : height - edge, edge : width - edge] = True
             inked[area] |= ink & inner
             covered[area] = True
-        labels, _ = ndimage.label(inked, structure=np.ones((3, 3)))
-        sizes = np.bincount(labels.ravel())
-        sizes[0] = 0
-        strokes = (sizes >= settings.stroke)[labels]
+        return coloured, washed, inked, covered
+
+    def _parcels(self, inked: np.ndarray) -> np.ndarray:
+        """Return pale parcels: where thin strokes cover enough paper.
+
+        Thin ink strokes (pieces of ``stroke`` px or more, bold ones left
+        out) cover ``density`` of a square ``around`` wide.
+        """
+        settings = self.settings
+        strokes = remove_small_objects(
+            inked, max_size=settings.stroke - 1, connectivity=2
+        )
         bold = ndimage.binary_dilation(
             ndimage.binary_opening(strokes, iterations=1), iterations=2
         )
@@ -157,31 +194,15 @@ class MapContent:
             thin, self.pixels(settings.around) // 2
         )
         density = np.kron(density, np.ones((2, 2), np.float32))
-        parcels = density[: shape[0], : shape[1]] >= settings.density
-        washes = ndimage.binary_opening(
-            washed, iterations=self.pixels(settings.wash)
-        )
-        content = ndimage.binary_opening(
-            coloured | washes | parcels, iterations=self.pixels(settings.open)
-        )
-        content = ndimage.binary_closing(
-            content, iterations=self.pixels(settings.close)
-        )
-        content = ndimage.binary_fill_holes(content)
-        content = ndimage.binary_opening(
-            content, iterations=self.pixels(settings.neck)
-        )
-        labels, _ = ndimage.label(content)
-        sizes = np.bincount(labels.ravel())
+        height, width = inked.shape
+        return density[:height, :width] >= settings.density
+
+    def _large_pieces(self, mask: np.ndarray) -> np.ndarray:
+        """Return the pieces of a mask not too small to be map."""
+        pieces, _ = ndimage.label(mask)
+        sizes = np.bincount(pieces.ravel())
         sizes[0] = 0
-        kept = (sizes >= self.least_piece(float(sizes.max())))[labels]
-        grown = ndimage.binary_dilation(
-            kept, iterations=self.pixels(settings.margin)
-        )
-        # Thin gaps between neighbouring fragments belong to the map too.
-        return grown & ndimage.binary_closing(
-            covered, iterations=settings.seam_gap
-        )
+        return (sizes >= self.least_piece(float(sizes.max())))[pieces]
 
     def balanced_canvas(
         self, placed: Placed, laid: Laid
@@ -202,70 +223,93 @@ class MapContent:
     ) -> VillageArea:
         """Close the village boundary and find what lies inside it.
 
-        The boundary is a long red line (washed pink): red pieces spanning
-        ``length`` and filling at most ``fill`` of their box (not parcel
-        numbers or colour patches), joined across ``join`` (seams). Where
-        it is broken, the nearest ends up to ``gap`` apart, at the map's
-        edge (less than ``edge`` map around them), are bridged by straight
-        lines; where it runs off the mosaic, the mosaic's edge closes it.
-        The areas this barrier leaves are inside when mostly map
-        (``content``), else outside. The boundary to erase is the red,
-        bridges and edge within ``width`` of the outside (red lines inside
-        the village stay). The boundary is closed when the inside agrees
-        with the map's area within ``agree``; if not (faded red, a gap too
-        wide), the cut runs on the red line where there is one and along
-        the map's edge elsewhere.
+        The boundary is a long red line (see _boundary_band). Where it is
+        broken, its loose ends are bridged by straight lines (_bridges);
+        where it runs off the mosaic, the mosaic's edge closes it. The
+        areas this barrier leaves are inside when mostly map (``content``),
+        else outside. The boundary to erase is the red, bridges and edge
+        within ``width`` of the outside (red lines inside the village
+        stay). The boundary is closed when the inside agrees with the
+        map's area within ``agree``; if not (faded red, a gap too wide),
+        the cut runs on the red line where there is one and along the
+        map's edge elsewhere (_cut_on_red_line). Bits cut off the map go;
+        enclaves of the village large enough stay.
         """
-        from skimage.draw import line as draw_line
-        from skimage.morphology import skeletonize
-
-        boundary = self.boundary
         balanced, covered = self.balanced_canvas(placed, laid)
+        band = self._boundary_band(balanced, covered)
+        lines, bridges = self._bridges(band, content)
+        # Thin gaps between neighbouring fragments are no edge of the mosaic.
+        covered = ndimage.binary_closing(
+            covered, iterations=self.settings.seam_gap
+        )
+        inside, erase = self._inside_barrier(band | lines, covered, content)
+        agreement = abs(inside.sum() / max(content.sum(), 1) - 1)
+        closed = agreement <= self.boundary.agree
+        if not closed:
+            inside, erase = self._cut_on_red_line(content, band, covered)
+        inside = self._large_pieces(inside)
+        return VillageArea(band, bridges, bool(closed), inside, erase)
+
+    def _inside_barrier(
+        self, barrier: np.ndarray, covered: np.ndarray, content: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return the inside of a barrier and the barrier to erase.
+
+        The barrier (boundary and bridges) with the mosaic's rim splits it
+        into areas, inside when mostly map; what is erased is the barrier
+        within ``width`` of the outside.
+        """
+        rim = covered & ~ndimage.binary_erosion(covered)
+        walls = barrier | rim
+        areas, count = ndimage.label(~(walls | ~covered))
+        total = np.bincount(areas.ravel(), minlength=count + 1)
+        mapped = np.bincount(
+            areas.ravel(), weights=content.ravel(), minlength=count + 1
+        )
+        inner = mapped / np.maximum(total, 1) >= 0.5
+        inner[0] = False
+        outside = ~inner[areas] & ~(walls | ~covered) | ~covered
+        erase = walls & near(outside, self.pixels(self.boundary.width))
+        return covered & ~outside & ~erase, erase
+
+    def _boundary_band(
+        self, balanced: np.ndarray, covered: np.ndarray
+    ) -> np.ndarray:
+        """Return the boundary's red pieces, joined across seams.
+
+        Red pieces spanning ``length`` and filling at most ``fill`` of
+        their box (not parcel numbers or colour patches), joined across
+        ``join``.
+        """
+        boundary = self.boundary
         red = ndimage.binary_closing(
             self.colours.red(balanced) & covered, iterations=2
         )
         labels, count = ndimage.label(red, structure=np.ones((3, 3)))
-        sizes = np.bincount(labels.ravel())
         keep = np.zeros(count + 1, dtype=bool)
-        for index, box in enumerate(ndimage.find_objects(labels), start=1):
-            if box is None:
-                continue
-            height = box[0].stop - box[0].start
-            width = box[1].stop - box[1].start
-            long = max(height, width) >= self.pixels(boundary.length)
-            keep[index] = (
-                long and sizes[index] / (height * width) <= boundary.fill
+        for region in regionprops(labels):
+            top, left, bottom, right = region.bbox
+            long = max(bottom - top, right - left) >= self.pixels(
+                boundary.length
             )
-        band = ndimage.binary_closing(
+            keep[region.label] = long and region.extent <= boundary.fill
+        return ndimage.binary_closing(
             keep[labels], iterations=self.pixels(boundary.join)
         )
-        # Ends of the boundary's pieces, bridged to the nearest other piece.
-        skeleton = skeletonize(band)
-        neighbours = ndimage.convolve(
-            skeleton.astype(np.uint8),
-            np.ones((3, 3), np.uint8),
-            mode="constant",
-        )
-        around = ndimage.uniform_filter(
-            content[::4, ::4].astype(np.float32),
-            max(1, self.pixels(boundary.around) // 4),
-        )
-        ends = np.argwhere(skeleton & (neighbours == 2))
-        at_edge = around[ends[:, 0] // 4, ends[:, 1] // 4] < boundary.edge
-        ends = ends[at_edge]
-        reach = self.pixels(boundary.gap)
-        within_line = 3 * self.pixels(boundary.join)
-        pairs = []
-        for index in range(len(ends)):
-            gaps = np.linalg.norm(ends - ends[index], axis=1)
-            gaps[gaps < within_line] = np.inf
-            nearest = int(np.argmin(gaps)) if len(gaps) else -1
-            if nearest >= 0 and gaps[nearest] <= reach:
-                pairs.append((float(gaps[nearest]), index, nearest))
+
+    def _bridges(
+        self, band: np.ndarray, content: np.ndarray
+    ) -> tuple[np.ndarray, list[tuple[tuple[int, int], tuple[int, int]]]]:
+        """Return lines drawn between loose ends, and their ends (x, y).
+
+        Each end is bridged to the nearest end of another piece up to
+        ``gap`` away, nearest pairs first, each end once.
+        """
+        ends = self._loose_ends(band, content)
         bridges = []
         used: set[int] = set()
         lines = np.zeros_like(band)
-        for _, first, second in sorted(pairs):
+        for first, second in self._nearest_pairs(ends):
             if first in used or second in used:
                 continue
             used |= {first, second}
@@ -283,47 +327,65 @@ class MapContent:
                     (int(column_to), int(row_to)),
                 )
             )
-        lines = ndimage.binary_dilation(lines, iterations=1)
-        # Thin gaps between neighbouring fragments are no edge of the mosaic.
-        covered = ndimage.binary_closing(
-            covered, iterations=self.settings.seam_gap
+        return ndimage.binary_dilation(lines, iterations=1), bridges
+
+    def _loose_ends(self, band: np.ndarray, content: np.ndarray) -> np.ndarray:
+        """Return the ends (rows, columns) of the boundary at the map's edge.
+
+        Ends of its pieces' skeleton with less than ``edge`` map around.
+        """
+        skeleton = skeletonize(band)
+        neighbours = ndimage.convolve(
+            skeleton.astype(np.uint8),
+            np.ones((3, 3), np.uint8),
+            mode="constant",
         )
-        rim = covered & ~ndimage.binary_erosion(covered)
-        barrier = band | lines | rim | ~covered
-        areas, count = ndimage.label(~barrier)
-        total = np.bincount(areas.ravel(), minlength=count + 1)
-        mapped = np.bincount(
-            areas.ravel(), weights=content.ravel(), minlength=count + 1
+        around = ndimage.uniform_filter(
+            content[::4, ::4].astype(np.float32),
+            max(1, self.pixels(self.boundary.around) // 4),
         )
-        inner = mapped / np.maximum(total, 1) >= 0.5
-        inner[0] = False
-        outside = ~inner[areas] & ~barrier | ~covered
-        width = self.pixels(boundary.width)
-        erase = (band | lines | rim) & near(outside, width)
-        inside = covered & ~outside & ~erase
-        agreement = abs(inside.sum() / max(content.sum(), 1) - 1)
-        closed = agreement <= boundary.agree
-        if not closed:
-            # Cut on the red line where there is one, elsewhere on the
-            # map's edge: strips of map beyond the red line are dropped.
-            # Pale map the red line and the map enclose is map too.
-            content = ndimage.binary_fill_holes(content | band) & covered
-            pieces, count = ndimage.label(content & ~band)
-            sizes = np.bincount(pieces.ravel())
-            sizes[0] = 0
-            edge = ndimage.binary_dilation(~content) & (pieces > 0)
-            strips = np.zeros(count + 1, dtype=bool)
-            strips[np.unique(pieces[edge])] = True
-            strips &= sizes < self.settings.min_share * sizes.max()
-            strips[0] = True
-            kept = ~strips[pieces]
-            outside = ~(kept | (band & content))
-            erase = band & near(outside, width)
-            inside = (kept | band & content) & ~erase & covered
-        # Bits cut off the map (patches beyond the boundary) go; enclaves
-        # of the village large enough stay.
-        pieces, _ = ndimage.label(inside)
+        ends = np.argwhere(skeleton & (neighbours == 2))
+        at_edge = around[ends[:, 0] // 4, ends[:, 1] // 4] < self.boundary.edge
+        return ends[at_edge]
+
+    def _nearest_pairs(self, ends: np.ndarray) -> list[tuple[int, int]]:
+        """Return each end with its nearest other end, nearest first.
+
+        Ends of one line (closer than a few ``join``) and ends further
+        than ``gap`` apart are not paired.
+        """
+        reach = self.pixels(self.boundary.gap)
+        within_line = 3 * self.pixels(self.boundary.join)
+        pairs = []
+        for index in range(len(ends)):
+            gaps = np.linalg.norm(ends - ends[index], axis=1)
+            gaps[gaps < within_line] = np.inf
+            nearest = int(np.argmin(gaps)) if len(gaps) else -1
+            if nearest >= 0 and gaps[nearest] <= reach:
+                pairs.append((float(gaps[nearest]), index, nearest))
+        return [(first, second) for _, first, second in sorted(pairs)]
+
+    def _cut_on_red_line(
+        self, content: np.ndarray, band: np.ndarray, covered: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return the inside and the boundary to erase, cut on the red.
+
+        Where the boundary does not close: on the red line where there is
+        one, elsewhere on the map's edge; strips of map beyond the red
+        line are dropped, pale map the red line and the map enclose is
+        map too.
+        """
+        content = ndimage.binary_fill_holes(content | band) & covered
+        pieces, count = ndimage.label(content & ~band)
         sizes = np.bincount(pieces.ravel())
         sizes[0] = 0
-        inside = (sizes >= self.least_piece(float(sizes.max())))[pieces]
-        return VillageArea(band, bridges, bool(closed), inside, erase)
+        edge = ndimage.binary_dilation(~content) & (pieces > 0)
+        strips = np.zeros(count + 1, dtype=bool)
+        strips[np.unique(pieces[edge])] = True
+        strips &= sizes < self.settings.min_share * sizes.max()
+        strips[0] = True
+        kept = ~strips[pieces]
+        outside = ~(kept | (band & content))
+        erase = band & near(outside, self.pixels(self.boundary.width))
+        inside = (kept | band & content) & ~erase & covered
+        return inside, erase

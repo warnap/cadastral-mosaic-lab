@@ -27,7 +27,7 @@ from skimage.transform import probabilistic_hough_line
 
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
-from cadastral_mosaic.geometry import SIDES, Line, Side, pixels
+from cadastral_mosaic.geometry import SIDES, Line, Side, across_line, pixels
 
 
 @dataclass
@@ -95,70 +95,96 @@ class LineDetector:
     def group(
         self, found: np.ndarray, sheet: np.ndarray
     ) -> dict[Side, list[LineCandidate]]:
-        """Group each side's segments into lines, outermost first."""
+        """Group each side's segments into lines, outermost first.
+
+        A line's cover is the share of the sheet's extent along the side
+        its segments cover.
+        """
         rows, columns = np.nonzero(sheet)
-        centre_x = (columns.min() + columns.max()) / 2
-        centre_y = (rows.min() + rows.max()) / 2
-        extent = {
-            Side.TOP: float(np.ptp(columns)),
-            Side.BOTTOM: float(np.ptp(columns)),
-            Side.LEFT: float(np.ptp(rows)),
-            Side.RIGHT: float(np.ptp(rows)),
-        }
-        run_x = found[:, 2] - found[:, 0]
-        run_y = found[:, 3] - found[:, 1]
-        angle = np.degrees(np.arctan2(run_y, run_x))
+        centre = (
+            (columns.min() + columns.max()) / 2,
+            (rows.min() + rows.max()) / 2,
+        )
+        width = pixels(self.config.line_width, sheet.shape)
+        grouped = {}
+        for side in SIDES:
+            chosen, offset, direction = self._of_side(found, side, centre)
+            index = np.flatnonzero(chosen)
+            outward = 1 if side.is_far else -1
+            index = index[np.argsort(-outward * offset[index])]
+            lines = self._joined(found, index, offset, direction, width)
+            extent = float(np.ptp(columns if side.is_horizontal else rows))
+            for line in lines:
+                ends = line.segments[
+                    :, [0, 2] if side.is_horizontal else [1, 3]
+                ]
+                line.cover = covered(np.sort(ends, axis=1)) / max(extent, 1)
+            grouped[side] = lines
+        return grouped
+
+    def _of_side(
+        self, found: np.ndarray, side: Side, centre: tuple[float, float]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return which segments belong to a side, their offsets, angles.
+
+        Level segments (within ``max_tilt``) above or below the centre
+        belong to the top or bottom, the others left or right of it to
+        the left or right; the offset is where a segment's line passes
+        the centre, the angle its direction off level (or plumb).
+        """
+        centre_x, centre_y = centre
+        angle = np.degrees(
+            np.arctan2(found[:, 3] - found[:, 1], found[:, 2] - found[:, 0])
+        )
         angle = (angle + 90) % 180 - 90  # (-90, 90]
         level = np.abs(angle) <= self.config.max_tilt
         middle_x = (found[:, 0] + found[:, 2]) / 2
         middle_y = (found[:, 1] + found[:, 3]) / 2
-        width = pixels(self.config.line_width, sheet.shape)
-        grouped = {}
-        for side in SIDES:
-            horizontal = side.is_horizontal
-            if horizontal:
-                above = middle_y < centre_y
-                chosen = level & (above if side == Side.TOP else ~above)
-                slope = np.tan(np.radians(angle))
-                offset = middle_y + slope * (centre_x - middle_x)
-                direction = angle
-            else:
-                before = middle_x < centre_x
-                chosen = ~level & (before if side == Side.LEFT else ~before)
-                plumb = angle - 90 * np.sign(angle)  # degrees off plumb
-                slope = np.tan(np.radians(-plumb))
-                offset = middle_x + slope * (centre_y - middle_y)
-                direction = plumb
-            index = np.flatnonzero(chosen)
-            outward = 1 if side.is_far else -1
-            index = index[np.argsort(-outward * offset[index])]
-            members: list[list[int]] = []
-            lines: list[LineCandidate] = []
-            for segment in index:
-                for line, line_members in zip(lines, members, strict=True):
-                    if (
-                        abs(offset[segment] - line.offset) <= width
-                        and abs(direction[segment] - line.direction)
-                        <= self.config.same_direction
-                    ):
-                        line_members.append(segment)
-                        break
-                else:
-                    lines.append(
-                        LineCandidate(
-                            found[[segment]],
-                            offset[segment],
-                            direction[segment],
-                        )
-                    )
-                    members.append([segment])
+        if side.is_horizontal:
+            above = middle_y < centre_y
+            chosen = level & (above if side == Side.TOP else ~above)
+            slope = np.tan(np.radians(angle))
+            return chosen, middle_y + slope * (centre_x - middle_x), angle
+        before = middle_x < centre_x
+        chosen = ~level & (before if side == Side.LEFT else ~before)
+        plumb = angle - 90 * np.sign(angle)  # degrees off plumb
+        slope = np.tan(np.radians(-plumb))
+        return chosen, middle_x + slope * (centre_y - middle_y), plumb
+
+    def _joined(
+        self,
+        found: np.ndarray,
+        index: np.ndarray,
+        offset: np.ndarray,
+        direction: np.ndarray,
+        width: int,
+    ) -> list[LineCandidate]:
+        """Join segments (in order) into lines of one offset and direction.
+
+        A segment joins the first line within ``width`` px and
+        ``same_direction`` degrees of it, or starts a line of its own.
+        """
+        members: list[list[int]] = []
+        lines: list[LineCandidate] = []
+        for segment in index:
             for line, line_members in zip(lines, members, strict=True):
-                line.segments = found[line_members]
-                ends = line.segments[:, [0, 2] if horizontal else [1, 3]]
-                length = covered(np.sort(ends, axis=1))
-                line.cover = length / max(extent[side], 1)
-            grouped[side] = lines
-        return grouped
+                if (
+                    abs(offset[segment] - line.offset) <= width
+                    and abs(direction[segment] - line.direction)
+                    <= self.config.same_direction
+                ):
+                    line_members.append(segment)
+                    break
+            else:
+                lines.append(
+                    LineCandidate(
+                        found[[segment]], offset[segment], direction[segment]
+                    )
+                )
+                members.append([segment])
+        for line, line_members in zip(lines, members, strict=True):
+            line.segments = found[line_members]
+        return lines
 
     def choose(
         self, lines: dict[Side, list[LineCandidate]]
@@ -253,18 +279,11 @@ class LineDetector:
             - line.point @ line.direction
         )
         normal = line.normal
-        columns = (
-            line.point[0]
-            + along[:, None] * line.direction[0]
-            + across * normal[0]
-        )
-        rows = (
-            line.point[1]
-            + along[:, None] * line.direction[1]
-            + across * normal[1]
-        )
         profile = ndimage.map_coordinates(
-            darkness, [rows, columns], order=1, mode="nearest"
+            darkness,
+            across_line(line.point, line.direction, normal, along, across),
+            order=1,
+            mode="nearest",
         )
         level = np.median(profile, axis=1, keepdims=True)
         peak = (

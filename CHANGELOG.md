@@ -45,17 +45,57 @@
   parsed from layout files, which are unchanged.
 - `pipeline.ArchivePipeline` runs the stages for one archive; the archive
   notebook and the benchmark use it.
+- Long functions split into short ones; ruff now caps their size and
+  complexity (statements, branches, locals, parameters). Results are
+  identical: benchmark, exported map, figures and samples.
+- Standard operations left to the libraries: filters over all colour
+  channels at once (`axes`), the cut on the boundary grown by a masked
+  dilation, block means (`downscale_local_mean`), small strokes
+  dropped by `remove_small_objects` and the boundary's red pieces
+  measured by `regionprops`; results unchanged.
+- One bilinear sampler, `warping.map_channels`, serves straightening,
+  bending and georeferencing; results unchanged.
+- Prefix sums by `np.cumulative_sum`, pieces' mean positions by
+  `ndimage.mean`, sheet pairs by `itertools.combinations`; both tick
+  period votes share `largest_agreeing`; fewer copies of sampled
+  images. Results unchanged.
+- The georeferenced preview is warped by `ndimage.affine_transform`
+  without a grid of coordinates: about a quarter faster and lighter;
+  a value differs by at most 1 in a few pixels.
+- The scale bar's autocorrelation by `signal.correlate` (FFT): the
+  benchmark runs about a fifth faster; tick strengths move by under
+  1e-14 and every frame, period, seam and placement is unchanged.
+- Sheets are straightened in parallel processes (`runtime.workers`), as
+  frames are detected, and the exported PNG is compressed fast
+  (`export.png_compression`): on Bartne straightening takes 22 s instead
+  of 48 s and the export 110 s instead of 145 s, with identical results.
+- The archive notebook gave way to notebook 04, the finished map: it
+  runs the pipeline on an archive, saves the map and shows every seam.
 - `validate_mosaics` became `benchmark`: it scores every archive against
   its layout file (neighbour pairs joined, wrong seams, sheets placed)
   and writes every frame and seam to JSON for comparing runs.
 
 ### Added
 
+- Notebook 07: the village sketch from an archive's cover as a mask,
+  scaled by its grid of sections and laid on the mosaic (an experiment,
+  set aside).
 - Connections between full sheets can be declared by hand
   (`ConnectionGrid.connect`); strips and flaps can be attached
   (`ConnectionGrid.attach`).
 - Example notebooks on small samples: ink extraction, line detection,
-  fragment matching.
+  fragment matching; and on a local archive: the finished map
+  (`ArchivePipeline.export`) with every seam at full resolution and its
+  data (`ArchivePipeline.seam_places`, `SeamPlots`).
+- Paper levelling (`paper`, notebook 05), an experiment: each scan's
+  paper colour is modelled on its paper alone and divided out before
+  sharpening; the export saves several levellings from one pass, pixel
+  for pixel alike, and the paper's step across every seam is measured.
+  On Bartne it evens some seams and harms others, so the finished map
+  keeps the scans' own colours.
+- Georeferencing (`georeference`, notebook 05): the finished map fitted
+  to pairs of points on GUGiK's orthophoto (EPSG:2180), checked by
+  residuals and an overlay, saved as a world file.
 - A guide to downloading scans by hand from the archive portal.
 - An edge report (`diagnose`, `benchmark --edges`): every edge of every
   fragment against every other before joining, by the grid's own rules
@@ -90,8 +130,15 @@
 - A configuration file that is not a mapping of sections, or zero
   workers, is refused when loading.
 - Benchmark runs started in the same minute no longer share a folder.
+- Seams of the exported map no longer show a dark band with a bright
+  halo: the frame line left along a fragment's edges is replaced by the
+  paper next to it before sharpening, and only gaps are painted over.
 - A scan that cannot be read (e.g. a broken JPEG) returns its error
   instead of stopping the detection of every other scan.
+- A frame side no longer moves out to the ragged ends of parcel lines
+  drawn a little beyond it: an outer line must stay parallel to the side
+  when fitted (`ink_check.outer_turn`). Bartne scan 18 was cut 21 px
+  outside its left side.
 
 ### Removed
 

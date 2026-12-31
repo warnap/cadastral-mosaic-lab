@@ -77,6 +77,8 @@ ink_check:
   outer_from: 4  # parallel lines from this many bands beyond a side ...
   outer_step: 8  # ... checked every this many px along it
   outer_rounds: 4  # a side moves out to such a line at most this often
+  outer_turn: 0.3  # ... still parallel to the side within this many degrees
+  # when fitted (ragged ends of lines overshooting the frame are not)
   missing_reach: 0.25  # a missing side is looked for this far in (share of
   # the frame's width across)
 
@@ -201,10 +203,36 @@ boundary:
   agree: 0.3  # closed: the inside is the map's area within this share
 
 export:
-  seam_band: 0.0007  # frame lines this far either side of a seam (share of
-  # sheet_width) are painted over from both sides
+  seam_band: 0.0007  # what is left of the frame line along a fragment's
+  # edges (share of sheet_width): replaced by the paper next to it
+  contact: 0.01  # fragments this close (share of sheet_width) meet in a seam
   sharpen_radius: 1.5  # unsharp mask radius (px) ...
   sharpen_amount: 2.0  # ... and amount (strong: a very sharp map)
+  png_compression: 1  # zlib level of the PNG (0-9): 1 saves fast, a
+  # larger file; the pixels are the same at any level
+
+paper:
+  near: 40  # paper: all channels within this of the paper around it
+  # (0-255, white-balanced)
+  smooth: 0.03  # paper model smoothed over this share of the shorter side
+  reduce: 8  # ... on a copy this many times smaller than the working copy
+  brighter: 0.5  # the paper colour: the most frequent of this brightest
+  # share of the pixels that can be paper (not woods, not stains)
+  min_cover: 0.2  # ... where paper covers less, turning into the scan's one
+  # paper colour
+  max_gain: 1.3  # ... a channel's gain within this (either way) of the
+  # scan's white balance
+  seam_near: 6  # seams: paper compared from this many px off the seam ...
+  seam_far: 60  # ... to this many, on both sides
+  seam_window: 100  # ... in windows this many px long
+  seam_samples: 200  # ... that have this many px of paper on both sides
+
+georeference:
+  wms: https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution
+  layer: Raster  # GUGiK's orthophoto
+  epsg: 2180  # PUWG 1992: the orthophoto's and the world file's system
+  preview: 2000  # px wide: the orthophoto fetched to compare with
+  timeout: 60  # s to wait for the orthophoto
 
 plotting:
   thumbnail: 1600  # px wide: figures shown in the notebook (full ones saved)
@@ -216,3 +244,5 @@ plotting:
   profile_reach: 0.06  # lightness profiles across a side reach this far out
   profile_from: 0.03  # ... taken this far along the side from the corner
   profile_band: 0.006  # ... the darkest of a band this wide along the side
+  seam_piece: 1000  # px of the exported map along a seam, per piece shown
+  seam_across: 400  # ... and across it

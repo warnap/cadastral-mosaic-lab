@@ -27,7 +27,8 @@ from scipy import ndimage
 from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
-from cadastral_mosaic.frame.detection import FrameStatus
+from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
+from cadastral_mosaic.frame.scale_bar import largest_agreeing
 from cadastral_mosaic.geometry import Side, view_from_side
 from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.warping import coons_grid, sample_image
@@ -98,24 +99,21 @@ class MapFragment:
         cls,
         number: int,
         scan: np.ndarray,
-        frame: np.ndarray,
-        edges: dict[Side, np.ndarray] | None,
-        paper: np.ndarray,
-        status: FrameStatus,
+        found: FrameSummary,
         scale: float,
         config: Config = DEFAULT,
-        tick_period: float | None = None,
     ) -> Self:
         """Straighten a sheet's frame and its ink; cut it at inner edges.
 
         A frame of a whole section's proportions becomes exactly the
         sheet size; other frames (flaps) keep their proportions at the
-        common ``scale`` (straightened px per scan px). The frame follows
-        its sampled sides (``edges``, if any). The scan's scale bar
-        period (``tick_period``, scan px) is kept as straightened.
+        common ``scale`` (straightened px per scan px). The frame
+        (``found`` on the scan) follows its sampled sides, if any; its
+        scale bar period is kept as straightened.
         """
+        assert found.frame is not None and found.paper is not None
         settings = config.fragment
-        corners = np.asarray(frame, dtype=float)
+        corners = np.asarray(found.frame, dtype=float)
 
         def length(first: int, second: int) -> float:
             return float(np.linalg.norm(corners[second] - corners[first]))
@@ -127,13 +125,15 @@ class MapFragment:
         whole = abs(aspect - 1) <= settings.aspect_match
         if whole:
             width, height = settings.sheet_width, settings.sheet_height
-        grid = coons_grid(corners, edges, width, height)
+        grid = coons_grid(corners, found.edges, width, height)
         colour = sample_image(scan, grid)
-        ink = sample_image(InkExtractor(config).layer(scan, paper), grid)
-        period = None if tick_period is None else tick_period * width / across
+        ink = InkExtractor(config).layer(scan, found.paper)
+        ink = sample_image(ink, grid)
+        period = found.tick_period
+        period = None if period is None else period * width / across
         return cls(
             number,
-            status,
+            found.status,
             colour,
             ink,
             tick_period=period,
@@ -258,8 +258,10 @@ class MapFragment:
         cover = ndimage.maximum_filter1d(
             inked, settings.inner_band, axis=0
         ).mean(axis=1)
-        colour_sum = np.concatenate([[0], np.cumsum(colour.mean(axis=1))])
-        ink_sum = np.concatenate([[0], np.cumsum(inked.mean(axis=1))])
+        colour_sum = np.cumulative_sum(
+            colour.mean(axis=1), include_initial=True
+        )
+        ink_sum = np.cumulative_sum(inked.mean(axis=1), include_initial=True)
         start = round(self.config.scan.edge * depth)  # next to the frame
         deepest = round(settings.inner_to * depth)
         shallowest = round(settings.inner_from * depth)
@@ -330,6 +332,30 @@ class MapFragment:
         ticks) cross nothing.
         """
         settings = self.config.fragment
+        strip, near, length = self._crossing_strip(side)
+        labels, count = ndimage.label(
+            strip >= self.config.ink.present, structure=np.ones((3, 3))
+        )
+        if count == 0:
+            return np.zeros((0, 2))
+        ends = round(settings.profile_ends * length)
+        found = []
+        for at_frame, drift in self._through(labels):
+            if abs(drift) > settings.max_drift:  # nearly along: frame dashes
+                continue
+            position = at_frame - drift * near
+            if ends <= position <= length - ends:
+                found.append((position, drift))
+        table = np.array(found, dtype=float).reshape(-1, 2)
+        return table[np.argsort(table[:, 0])]
+
+    def _crossing_strip(self, side: Side) -> tuple[np.ndarray, int, int]:
+        """Return the ink strip inside a side, its offset and the length.
+
+        The strip (``cross_depth`` of the side deep, from ``strip_from``
+        in) runs along the side, its first row next to the frame.
+        """
+        settings = self.config.fragment
         ink = self.ink
         height, width = ink.shape
         length = width if side.is_horizontal else height
@@ -340,28 +366,23 @@ class MapFragment:
             Side.BOTTOM: ink[height - near - 1 : height - far - 1 : -1, :],
             Side.LEFT: ink[:, near:far].T,
             Side.RIGHT: ink[:, width - near - 1 : width - far - 1 : -1].T,
-        }[side]  # first row next to the frame, along the side
-        labels, count = ndimage.label(
-            strip >= self.config.ink.present, structure=np.ones((3, 3))
-        )
-        if count == 0:
-            return np.zeros((0, 2))
-        outer = set(np.unique(labels[0])) - {0}
-        inner = set(np.unique(labels[-1])) - {0}
-        ends = round(settings.profile_ends * length)
-        found = []
-        depth = strip.shape[0] - 1
-        for label in outer & inner:
-            at_frame = float(np.flatnonzero(labels[0] == label).mean())
-            inside = float(np.flatnonzero(labels[-1] == label).mean())
-            drift = (inside - at_frame) / depth  # px along per row inwards
-            if abs(drift) > settings.max_drift:  # nearly along: frame dashes
-                continue
-            position = at_frame - drift * near
-            if ends <= position <= length - ends:
-                found.append((position, drift))
-        table = np.array(found, dtype=float).reshape(-1, 2)
-        return table[np.argsort(table[:, 0])]
+        }[side]
+        return strip, near, length
+
+    @staticmethod
+    def _through(labels: np.ndarray) -> list[tuple[float, float]]:
+        """Return the pieces running through a strip, outer row to inner.
+
+        Each with where it touches the outer row and how far along it
+        moves per row inwards (its drift).
+        """
+        through = np.intersect1d(labels[0], labels[-1])
+        through = through[through > 0]
+        positions = np.arange(labels.shape[1])
+        at_frame = ndimage.mean(positions, labels[0], through)
+        inside = ndimage.mean(positions, labels[-1], through)
+        drift = (inside - at_frame) / (labels.shape[0] - 1)
+        return list(zip(at_frame.tolist(), drift.tolist(), strict=True))
 
 
 def median_frame_width(
@@ -454,13 +475,5 @@ class ScaleMatcher:
 
     def winning_period(self, periods: list[float]) -> float | None:
         """Return the median of the largest group of agreeing periods."""
-        best: list[float] = []
-        for candidate in periods:
-            members = [
-                period
-                for period in periods
-                if abs(period / candidate - 1) <= self.agree
-            ]
-            if len(members) > len(best):
-                best = members
+        best = largest_agreeing(periods, self.agree)
         return float(np.median(best)) if best else None

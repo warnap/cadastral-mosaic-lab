@@ -116,6 +116,7 @@ class InkCheckConfig(Section):
     outer_from: int
     outer_step: int
     outer_rounds: int
+    outer_turn: float
     missing_reach: float
 
 
@@ -261,8 +262,35 @@ class ExportConfig(Section):
     """The exported map."""
 
     seam_band: float
+    contact: float
     sharpen_radius: float
     sharpen_amount: float
+    png_compression: int
+
+
+class PaperConfig(Section):
+    """Levelling the paper for the export, and measuring it on seams."""
+
+    near: PositiveInt
+    smooth: float
+    reduce: PositiveInt
+    brighter: float
+    min_cover: float
+    max_gain: float
+    seam_near: int
+    seam_far: PositiveInt
+    seam_window: PositiveInt
+    seam_samples: PositiveInt
+
+
+class GeoreferenceConfig(Section):
+    """Orthophotos to place the finished map on the ground."""
+
+    wms: str
+    layer: str
+    epsg: PositiveInt
+    preview: PositiveInt
+    timeout: PositiveInt
 
 
 class PlottingConfig(Section):
@@ -277,6 +305,8 @@ class PlottingConfig(Section):
     profile_reach: float
     profile_from: float
     profile_band: float
+    seam_piece: PositiveInt
+    seam_across: PositiveInt
 
 
 class Config(Section):
@@ -300,4 +330,6 @@ class Config(Section):
     content: ContentConfig
     boundary: BoundaryConfig
     export: ExportConfig
+    paper: PaperConfig
+    georeference: GeoreferenceConfig
     plotting: PlottingConfig
