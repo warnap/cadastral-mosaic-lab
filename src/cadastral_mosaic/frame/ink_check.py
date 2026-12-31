@@ -178,6 +178,15 @@ class InkVerifier:
                 return float(offset)
         return None
 
+    @staticmethod
+    def _turn(first: Line, second: Line) -> float:
+        """Return the angle between two lines (degrees, 0 to 90)."""
+        one = np.asarray(first.direction, dtype=float)
+        other = np.asarray(second.direction, dtype=float)
+        cross = abs(one[0] * other[1] - one[1] * other[0])
+        sine = cross / (np.linalg.norm(one) * np.linalg.norm(other))
+        return float(np.degrees(np.arcsin(min(1.0, sine))))
+
     def take_outer_lines(
         self,
         ink: np.ndarray,
@@ -191,10 +200,11 @@ class InkVerifier:
 
         A parallel inked line beyond a side (outer_line) becomes the side
         when, fitted again on the scan, it is inked along ``min_side_ink``
-        of its length and at least ``outer_ink`` as well as the side it
-        replaces, and both neighbouring sides run on to it (an inner line
-        was taken for the frame). Parcel lines drawn a little beyond the
-        frame end on a ragged, poorly inked line: the frame stays. A rule
+        of its length, still runs parallel to the side (within
+        ``outer_turn`` degrees: frame and grid lines were ruled parallel)
+        and both neighbouring sides run on to it (an inner line was taken
+        for the frame). Parcel lines drawn a little beyond the frame end
+        on a ragged line that a fit turns away: the frame stays. A rule
         under the frame (signatures) is not met by the sides and stays
         out. One side moves per round, then all are looked at again
         (``outer_rounds`` at most). Return the sides moved and by how far
@@ -236,9 +246,6 @@ class InkVerifier:
                 side_ink = self.inks.inked_along(
                     ink, new[first], new[second], band
                 )
-                current = self.inks.inked_along(
-                    ink, frame[first], frame[second], band
-                )
                 reached = all(
                     self.inks.inked_along(
                         ink, frame[corner], new[corner], corner_band
@@ -246,10 +253,11 @@ class InkVerifier:
                     >= enough
                     for corner in (first, second)
                 )
-                inked_enough = side_ink.mean() >= max(
-                    enough, self.config.outer_ink * current.mean()
-                )
-                if inked_enough and reached:
+                if (
+                    side_ink.mean() >= enough
+                    and reached
+                    and self._turn(line, trial[side]) <= self.config.outer_turn
+                ):
                     lines.update(trial)
                     moved[side] = moved.get(side, 0.0) + distance
                     break

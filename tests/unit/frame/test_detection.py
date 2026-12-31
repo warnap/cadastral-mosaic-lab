@@ -14,7 +14,7 @@ from cadastral_mosaic.frame.detection import (
     FrameStatus,
     SideSource,
 )
-from cadastral_mosaic.geometry import Side
+from cadastral_mosaic.geometry import Line, Side
 from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.plotting import FramePlots
 from cadastral_mosaic.scan import ScanPreparer
@@ -324,12 +324,31 @@ def test_a_frame_without_a_scale_bar_has_no_period() -> None:
     assert detect(image).tick_period is None
 
 
-def test_parcel_lines_ending_beyond_a_side_do_not_move_it() -> None:
+@pytest.mark.parametrize(("turn", "moves"), [(0.07, True), (0.7, False)])
+def test_an_outer_line_must_stay_parallel_to_the_side(
+    monkeypatch: pytest.MonkeyPatch, turn: float, moves: bool
+) -> None:
+    # Parcel lines ending 30 px beyond the left side make a line there; as
+    # fitted on the scan it runs parallel (a frame: Wapienne scan 4) or
+    # turns away (ragged line ends: Bartne scan 18).
     image, frame = synthetic_scan(overshoot=30)
-    ink_check = DEFAULT.ink_check.model_copy(update={"outer_ink": 0.0})
-    before = DEFAULT.model_copy(update={"ink_check": ink_check})
-    # Without comparing the ink, their ragged ends were taken for the frame.
-    assert Side.LEFT in FrameDetector(before).detect(image).moved
-    result = detect(image)
-    assert Side.LEFT not in result.moved
-    assert corner_error(result, frame) < 6
+    detector = FrameDetector()
+    lines = detector.verifier.lines
+    refine = lines.refine_on_scan
+
+    def turned(
+        darkness: np.ndarray, line: Line, start: float, stop: float
+    ) -> Line:
+        fitted = refine(darkness, line, start, stop)
+        cosine, sine = (
+            math.cos(math.radians(turn)),
+            math.sin(math.radians(turn)),
+        )
+        rotation = np.array([[cosine, -sine], [sine, cosine]])
+        return Line(fitted.point, rotation @ fitted.direction)
+
+    monkeypatch.setattr(lines, "refine_on_scan", turned)
+    result = detector.detect(image)
+    assert (Side.LEFT in result.moved) is moves
+    if not moves:
+        assert corner_error(result, frame) < 6

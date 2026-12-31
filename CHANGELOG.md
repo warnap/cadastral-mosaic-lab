@@ -100,9 +100,9 @@
 - A scan that cannot be read (e.g. a broken JPEG) returns its error
   instead of stopping the detection of every other scan.
 - A frame side no longer moves out to the ragged ends of parcel lines
-  drawn a little beyond it: an outer line must be inked nearly as well
-  as the side it replaces (`ink_check.outer_ink`). Bartne scan 18 was
-  cut 21 px outside its left side.
+  drawn a little beyond it: an outer line must stay parallel to the side
+  when fitted (`ink_check.outer_turn`). Bartne scan 18 was cut 21 px
+  outside its left side.
 
 ### Removed
 
