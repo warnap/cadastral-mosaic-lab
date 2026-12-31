@@ -47,6 +47,19 @@ class InkCheck:
     problems: list[str]
 
 
+@dataclass(frozen=True)
+class InkLayer:
+    """A scan's extracted ink with the sheet it lies on.
+
+    ``inner`` is the sheet without its edge on the working copy, ``scale``
+    working copy px per scan px.
+    """
+
+    ink: np.ndarray
+    inner: np.ndarray
+    scale: float
+
+
 class InkVerifier:
     """Check frame sides and corners in the ink; move or find sides."""
 
@@ -64,18 +77,17 @@ class InkVerifier:
 
     def _inked_rows(
         self,
-        ink: np.ndarray,
+        layer: InkLayer,
         centres: np.ndarray,
         normal: np.ndarray,
         band: float,
-        inner: np.ndarray,
-        scale: float,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Return for points (scan px) if they lie on the sheet, and inked.
 
         A point is inked when ink lies within ``band`` px along the normal.
         """
-        sheet = inner.astype(np.float32)
+        sheet = layer.inner.astype(np.float32)
+        scale = layer.scale
         on_sheet = (
             ndimage.map_coordinates(
                 sheet,
@@ -88,17 +100,17 @@ class InkVerifier:
         across = offsets_across(band)
         columns = centres[:, 0:1] + across * normal[0]
         rows = centres[:, 1:2] + across * normal[1]
-        values = ndimage.map_coordinates(ink, [rows, columns], order=0, cval=0)
+        values = ndimage.map_coordinates(
+            layer.ink, [rows, columns], order=0, cval=0
+        )
         return on_sheet, self.inks.counted(values.max(axis=1)) & on_sheet
 
     def missing_from_ink(
         self,
-        ink: np.ndarray,
+        layer: InkLayer,
         darkness: np.ndarray,
         lines: dict[Side, Line],
         along_edge: set[Side],
-        inner: np.ndarray,
-        scale: float,
     ) -> dict[Side, float]:
         """Look for the frame line of each side along the sheet's edge.
 
@@ -111,45 +123,54 @@ class InkVerifier:
         corners = corners_of(lines)
         if corners is None:
             return {}
-        band, _ = self._bands(ink)
         found = {}
         for side in SIDES:
-            first, second = side.corners
             if side not in along_edge:
                 continue
+            first, second = side.corners
             start, stop = corners[first], corners[second]
-            length = float(np.linalg.norm(stop - start))
-            direction = (stop - start) / length
             inwards = -outward_normal(corners, side)
             far = lines[side.opposite].point
-            width = abs((far - start) @ inwards)
-            steps = np.arange(
-                0.1 * length, 0.9 * length, self.config.outer_step
-            )
-            base = start + steps[:, None] * direction
-            for offset in np.arange(0, self.config.missing_reach * width, 1.0):
-                _, inked = self._inked_rows(
-                    ink, base + offset * inwards, inwards, band, inner, scale
-                )
-                share = float(inked.mean())
-                if share >= self.config.min_side_ink:
-                    line = Line(start + offset * inwards, direction)
-                    along = sorted((start @ direction, stop @ direction))
-                    lines[side] = self.lines.refine_on_scan(
-                        darkness, line, *along
-                    )
-                    found[side] = share
-                    break
+            reach = self.config.missing_reach * abs((far - start) @ inwards)
+            inked = self._first_inked(layer, (start, stop), inwards, reach)
+            if inked is None:
+                continue
+            offset, share = inked
+            direction = (stop - start) / np.linalg.norm(stop - start)
+            line = Line(start + offset * inwards, direction)
+            along = sorted((start @ direction, stop @ direction))
+            lines[side] = self.lines.refine_on_scan(darkness, line, *along)
+            found[side] = share
         return found
 
-    def outer_line(
+    def _first_inked(
         self,
-        ink: np.ndarray,
-        frame: np.ndarray,
-        side: Side,
-        band: float,
-        inner: np.ndarray,
-        scale: float,
+        layer: InkLayer,
+        ends: tuple[np.ndarray, np.ndarray],
+        inwards: np.ndarray,
+        reach: float,
+    ) -> tuple[float, float] | None:
+        """Return the first line from a side inwards inked enough.
+
+        Its offset (px, up to ``reach``) and share of ink, sampled every
+        ``outer_step`` px along the side's middle.
+        """
+        band, _ = self._bands(layer.ink)
+        start, stop = ends
+        length = float(np.linalg.norm(stop - start))
+        direction = (stop - start) / length
+        steps = np.arange(0.1 * length, 0.9 * length, self.config.outer_step)
+        base = start + steps[:, None] * direction
+        for offset in np.arange(0, reach, 1.0):
+            centres = base + offset * inwards
+            _, inked = self._inked_rows(layer, centres, inwards, band)
+            share = float(inked.mean())
+            if share >= self.config.min_side_ink:
+                return float(offset), share
+        return None
+
+    def outer_line(
+        self, layer: InkLayer, frame: np.ndarray, side: Side, band: float
     ) -> float | None:
         """Return the distance to a parallel inked line beyond a side.
 
@@ -167,11 +188,10 @@ class InkVerifier:
         steps = np.arange(0.1 * length, 0.9 * length, self.config.outer_step)
         base = start + steps[:, None] * direction
         for offset in np.arange(
-            self.config.outer_from * band, max(ink.shape), 1.0
+            self.config.outer_from * band, max(layer.ink.shape), 1.0
         ):
-            on_sheet, inked = self._inked_rows(
-                ink, base + offset * outwards, outwards, band, inner, scale
-            )
+            centres = base + offset * outwards
+            on_sheet, inked = self._inked_rows(layer, centres, outwards, band)
             if on_sheet.mean() < 0.5:  # beyond the paper
                 break
             if inked.mean() >= self.config.min_side_ink:
@@ -189,12 +209,10 @@ class InkVerifier:
 
     def take_outer_lines(
         self,
-        ink: np.ndarray,
+        layer: InkLayer,
         darkness: np.ndarray,
         lines: dict[Side, Line],
         along_edge: set[Side],
-        inner: np.ndarray,
-        scale: float,
     ) -> dict[Side, float]:
         """Move sides out to the inked lines the frame runs on to; in place.
 
@@ -210,54 +228,20 @@ class InkVerifier:
         (``outer_rounds`` at most). Return the sides moved and by how far
         (px).
         """
-        band, corner_band = self._bands(ink)
-        enough = self.config.min_side_ink
+        band, _ = self._bands(layer.ink)
         moved: dict[Side, float] = {}
         for _ in range(self.config.outer_rounds):
             frame = corners_of(lines)
             if frame is None:
                 break
             for side in SIDES:
-                first, second = side.corners
                 if side in along_edge:
                     continue
-                distance = self.outer_line(
-                    ink, frame, side, band, inner, scale
-                )
+                distance = self.outer_line(layer, frame, side, band)
                 if distance is None:
                     continue
-                line = lines[side]
-                outwards = line.normal
-                middle = (frame[first] + frame[second]) / 2
-                if middle @ outwards < frame.mean(axis=0) @ outwards:
-                    outwards = -outwards
-                along = sorted(line.along(frame[[first, second]]))
-                moved_line = Line(
-                    np.asarray(line.point) + distance * outwards,
-                    line.direction,
-                )
-                trial = dict(lines)
-                trial[side] = self.lines.refine_on_scan(
-                    darkness, moved_line, *along
-                )
-                new = corners_of(trial)
-                if new is None:
-                    continue
-                side_ink = self.inks.inked_along(
-                    ink, new[first], new[second], band
-                )
-                reached = all(
-                    self.inks.inked_along(
-                        ink, frame[corner], new[corner], corner_band
-                    ).mean()
-                    >= enough
-                    for corner in (first, second)
-                )
-                if (
-                    side_ink.mean() >= enough
-                    and reached
-                    and self._turn(line, trial[side]) <= self.config.outer_turn
-                ):
+                trial = self._moved_out(layer, darkness, lines, side, distance)
+                if trial is not None:
                     lines.update(trial)
                     moved[side] = moved.get(side, 0.0) + distance
                     break
@@ -265,56 +249,70 @@ class InkVerifier:
                 break
         return moved
 
-    def verify_with_ink(
+    def _moved_out(
         self,
-        ink: np.ndarray,
-        frame: np.ndarray,
-        along_edge: set[Side],
-        inner: np.ndarray,
-        scale: float,
+        layer: InkLayer,
+        darkness: np.ndarray,
+        lines: dict[Side, Line],
+        side: Side,
+        distance: float,
+    ) -> dict[Side, Line] | None:
+        """Return the sides with one moved out, if the new side holds.
+
+        Refitted on the scan, it is inked enough, the neighbouring sides
+        run on to it and it stays parallel (see take_outer_lines).
+        """
+        frame = corners_of(lines)
+        assert frame is not None
+        line = lines[side]
+        first, second = side.corners
+        outwards = line.normal
+        middle = (frame[first] + frame[second]) / 2
+        if middle @ outwards < frame.mean(axis=0) @ outwards:
+            outwards = -outwards
+        along = sorted(line.along(frame[[first, second]]))
+        point = np.asarray(line.point) + distance * outwards
+        trial = dict(lines)
+        trial[side] = self.lines.refine_on_scan(
+            darkness, Line(point, line.direction), *along
+        )
+        new = corners_of(trial)
+        if new is None or not self._holds(layer.ink, frame, new, side):
+            return None
+        parallel = self._turn(line, trial[side]) <= self.config.outer_turn
+        return trial if parallel else None
+
+    def _holds(
+        self, ink: np.ndarray, frame: np.ndarray, new: np.ndarray, side: Side
+    ) -> bool:
+        """Whether a side moved out is inked and its neighbours reach it."""
+        band, corner_band = self._bands(ink)
+        enough = self.config.min_side_ink
+        first, second = side.corners
+        inked = self.inks.inked_along(ink, new[first], new[second], band)
+        reached = all(
+            self.inks.inked_along(
+                ink, frame[corner], new[corner], corner_band
+            ).mean()
+            >= enough
+            for corner in (first, second)
+        )
+        return bool(inked.mean() >= enough and reached)
+
+    def verify_with_ink(
+        self, layer: InkLayer, frame: np.ndarray, along_edge: set[Side]
     ) -> InkCheck:
         """Check the frame's sides and corners against the extracted ink.
 
-        A side: the share of its length (corner to corner) with ink within
-        ``band``, and its longest gap. A corner: the share of ink on
-        each of its two arms (``arm`` of the longer side, but no longer
-        than the side the arm runs along, within the wider
-        ``corner_band``); the weaker arm counts. Sides along the
-        sheet's edge are not checked; parallel lines beyond a side are
-        looked for only on the sheet without its edge (``inner``).
+        Sides (_side_inks) and corners (_corner_inks) along the sheet's
+        edge are not checked; parallel lines beyond a side are looked for
+        only on the sheet without its edge (``inner``).
         """
-        band, corner_band = self._bands(ink)
-        arm = self.config.arm * max(ink.shape)
-        sides: dict[Side, SideInk] = {}
-        for side in SIDES:
-            first, second = side.corners
-            if side in along_edge:
-                continue
-            inked = self.inks.inked_along(
-                ink, frame[first], frame[second], band
-            )
-            gaps = np.diff(np.flatnonzero(np.r_[True, inked, True])) - 1
-            sides[side] = SideInk(
-                support=float(inked.mean()) if inked.size else 0.0,
-                gap=float(gaps.max() / max(inked.size, 1)),
-            )
-        corners: dict[Corner, float] = {}
-        for index, name in enumerate(CORNERS):
-            if any(side in along_edge for side in name.sides):
-                continue
-            point = frame[index]
-            shares = []
-            for neighbour in (frame[index - 1], frame[(index + 1) % 4]):
-                length = float(np.linalg.norm(neighbour - point))
-                towards = (neighbour - point) / length
-                reach = min(arm, length)  # not past the next corner
-                inked = self.inks.inked_along(
-                    ink, point, point + reach * towards, corner_band
-                )
-                shares.append(float(inked.mean()) if inked.size else 0.0)
-            corners[name] = min(shares)
+        band, _ = self._bands(layer.ink)
+        sides = self._side_inks(layer.ink, frame, along_edge)
+        corners = self._corner_inks(layer.ink, frame, along_edge)
         outer = {
-            side: self.outer_line(ink, frame, side, band, inner, scale)
+            side: self.outer_line(layer, frame, side, band)
             for side, check in sides.items()
             if check.support >= self.config.min_side_ink
         }
@@ -336,6 +334,53 @@ class InkVerifier:
             ]
         )
         return InkCheck(sides, corners, outer, problems)
+
+    def _side_inks(
+        self, ink: np.ndarray, frame: np.ndarray, along_edge: set[Side]
+    ) -> dict[Side, SideInk]:
+        """Return each side's share of ink within ``band`` and longest gap."""
+        band, _ = self._bands(ink)
+        sides: dict[Side, SideInk] = {}
+        for side in SIDES:
+            if side in along_edge:
+                continue
+            first, second = side.corners
+            inked = self.inks.inked_along(
+                ink, frame[first], frame[second], band
+            )
+            gaps = np.diff(np.flatnonzero(np.r_[True, inked, True])) - 1
+            sides[side] = SideInk(
+                support=float(inked.mean()) if inked.size else 0.0,
+                gap=float(gaps.max() / max(inked.size, 1)),
+            )
+        return sides
+
+    def _corner_inks(
+        self, ink: np.ndarray, frame: np.ndarray, along_edge: set[Side]
+    ) -> dict[Corner, float]:
+        """Return each corner's share of ink on its weaker arm.
+
+        An arm is ``arm`` of the longer side, but no longer than the side
+        it runs along, within the wider ``corner_band``.
+        """
+        _, corner_band = self._bands(ink)
+        arm = self.config.arm * max(ink.shape)
+        corners: dict[Corner, float] = {}
+        for index, name in enumerate(CORNERS):
+            if any(side in along_edge for side in name.sides):
+                continue
+            point = frame[index]
+            shares = []
+            for neighbour in (frame[index - 1], frame[(index + 1) % 4]):
+                length = float(np.linalg.norm(neighbour - point))
+                towards = (neighbour - point) / length
+                reach = min(arm, length)  # not past the next corner
+                inked = self.inks.inked_along(
+                    ink, point, point + reach * towards, corner_band
+                )
+                shares.append(float(inked.mean()) if inked.size else 0.0)
+            corners[name] = min(shares)
+        return corners
 
     def side_problems(self, side: Side, check: SideInk) -> list[str]:
         """Return why a side fails the ink check: too little ink, a gap."""

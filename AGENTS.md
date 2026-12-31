@@ -3,6 +3,8 @@
 ## Principles
 
 - KISS: choose the simplest solution that works; no clever tricks.
+- Before writing a function, check the project, standard library and
+  existing dependencies. Reuse a suitable implementation if available.
 - YAGNI: build only what the task needs now; no speculative options,
   layers, parameters or abstractions.
 
@@ -14,6 +16,9 @@
   parse it where it enters (files) and write labels where it leaves
   (reports, JSON).
 - Helpers that serve a class are its methods; one module per stage.
+- Functions stay short: about 40 lines; ruff caps them at 25 statements,
+  10 branches, 15 locals, 8 parameters (5 positional; more go by
+  keyword or in a dataclass). Fix the code, never silence the rule.
 - `__init__.py` holds only a docstring: import names from the module
   that defines them. Data models live apart from the code that reads or
   uses them.

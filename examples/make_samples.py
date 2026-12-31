@@ -22,7 +22,7 @@ from PIL import Image
 
 from cadastral_mosaic import workdir
 from cadastral_mosaic.fragment import MapFragment, median_frame_width
-from cadastral_mosaic.frame.detection import FrameDetector
+from cadastral_mosaic.frame.detection import FrameDetector, FrameResult
 from cadastral_mosaic.workdir import number
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -55,16 +55,30 @@ def main() -> None:
         with Image.open(paths[scan_number]) as opened:
             scans[scan_number] = np.asarray(opened.convert("RGB"))
         results[scan_number] = detector.detect(scans[scan_number])
+    origin = save_sheet_and_corner(scans[SHEET], results[SHEET])
+    save_edges(scans, results)
+    samples = samples_of(paths[SHEET], scans[SHEET], results[SHEET], origin)
+    with (DATA / "samples.yaml").open("w") as file:
+        yaml.safe_dump(samples, file, sort_keys=False)
+    for path in sorted(DATA.iterdir()):
+        print(f"{path.name}: {path.stat().st_size // 1024} KB")
 
-    scan, result = scans[SHEET], results[SHEET]
-    half = Image.fromarray(scan).reduce(2)
-    half.save(DATA / "sheet.jpg", quality=88)
+
+def save_sheet_and_corner(scan: np.ndarray, result: FrameResult) -> list[int]:
+    """Save the sheet at half size and its top left corner; return where."""
+    Image.fromarray(scan).reduce(2).save(DATA / "sheet.jpg", quality=88)
     column, row = (round(value) for value in result.frame[0])
     left, top = max(0, column - CORNER_HALF), max(0, row - CORNER_HALF)
     corner = scan[top : row + CORNER_HALF, left : column + CORNER_HALF]
     Image.fromarray(corner).save(DATA / "corner.png")
+    return [left, top]
 
-    frames = [results[scan_number].frame for scan_number in results]
+
+def save_edges(
+    scans: dict[int, np.ndarray], results: dict[int, FrameResult]
+) -> None:
+    """Straighten both sheets; save their colour and ink along the seam."""
+    frames = [result.frame for result in results.values()]
     scale = 1500 / median_frame_width(frames)
     fragments = {
         scan_number: MapFragment.from_scan(
@@ -75,19 +89,21 @@ def main() -> None:
         )
         for scan_number in results
     }
-    left_fragment = fragments[NEIGHBOUR]
-    right_fragment = fragments[SHEET]
-    save_colour(left_fragment.colour[:, -BAND:], DATA / "edge_left_colour.jpg")
-    save_ink(left_fragment.ink[:, -BAND:], DATA / "edge_left_ink.png")
-    save_colour(
-        right_fragment.colour[:, :BAND], DATA / "edge_right_colour.jpg"
-    )
-    save_ink(right_fragment.ink[:, :BAND], DATA / "edge_right_ink.png")
+    left, right = fragments[NEIGHBOUR], fragments[SHEET]
+    save_colour(left.colour[:, -BAND:], DATA / "edge_left_colour.jpg")
+    save_ink(left.ink[:, -BAND:], DATA / "edge_left_ink.png")
+    save_colour(right.colour[:, :BAND], DATA / "edge_right_colour.jpg")
+    save_ink(right.ink[:, :BAND], DATA / "edge_right_ink.png")
 
-    samples = {
+
+def samples_of(
+    path: Path, scan: np.ndarray, result: FrameResult, origin: list[int]
+) -> dict[str, object]:
+    """Return where each sample comes from and what it needs."""
+    return {
         "source": {
             "archive": ARCHIVE,
-            "reference": paths[SHEET].name.rsplit("_", 2)[0],
+            "reference": path.name.rsplit("_", 2)[0],
         },
         "sheet": {
             "file": "sheet.jpg",
@@ -98,7 +114,7 @@ def main() -> None:
         "corner": {
             "file": "corner.png",
             "scan": SHEET,
-            "origin": [left, top],
+            "origin": origin,
             "paper": np.round(result.paper, 2).tolist(),
             "scan_longer_side": int(max(scan.shape[:2])),
         },
@@ -113,10 +129,6 @@ def main() -> None:
             },
         },
     }
-    with (DATA / "samples.yaml").open("w") as file:
-        yaml.safe_dump(samples, file, sort_keys=False)
-    for path in sorted(DATA.iterdir()):
-        print(f"{path.name}: {path.stat().st_size // 1024} KB")
 
 
 if __name__ == "__main__":

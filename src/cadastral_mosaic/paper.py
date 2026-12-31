@@ -244,22 +244,10 @@ class SeamColourMeter:
         pixels on both sides.
         """
         settings = self.settings
-        down = place.where is SeamDirection.RIGHT
-        middle = round(place.start[0] if down else place.start[1])
-        first = round(place.start[1] if down else place.start[0])
-        last = round(place.stop[1] if down else place.stop[0])
-        near, far = settings.seam_near, settings.seam_far
-        crops = {}
-        for levelling, image in images.items():
-            box = (
-                (middle - far, first, middle + far, last)
-                if down
-                else (first, middle - far, last, middle + far)
-            )
-            crop = np.asarray(image.crop(box).convert("RGBA"))
-            crops[levelling] = crop if not down else crop.swapaxes(0, 1)
-        # Now each crop runs across the seam (rows) and along it (columns).
+        crops = self._bands(images, place)
+        # Each crop runs across the seam (rows) and along it (columns).
         original = crops[Levelling.NONE]
+        near, far = settings.seam_near, settings.seam_far
         sides = (slice(0, far - near), slice(far + near, 2 * far))
         differences: dict[Levelling, list[tuple[float, float]]] = {
             levelling: [] for levelling in crops
@@ -274,21 +262,46 @@ class SeamColourMeter:
             if min(mask.sum() for mask in masks) < settings.seam_samples:
                 continue
             for levelling, crop in crops.items():
-                means = [
-                    rgb2lab(crop[side, along][mask][None, :, :3] / 255)[
-                        0
-                    ].mean(axis=0)
+                pieces = [
+                    crop[side, along][mask]
                     for side, mask in zip(sides, masks, strict=True)
                 ]
-                step = means[0] - means[1]
-                differences[levelling].append(
-                    (abs(float(step[0])), float(np.linalg.norm(step)))
-                )
+                differences[levelling].append(self._step(pieces))
         count = len(windows)
         return {
             levelling: self._summary(found, count)
             for levelling, found in differences.items()
         }
+
+    def _bands(
+        self, images: dict[Levelling, Image.Image], place: "SeamPlace"
+    ) -> dict[Levelling, np.ndarray]:
+        """Return each image's band along a seam, across it in rows."""
+        far = self.settings.seam_far
+        down = place.where is SeamDirection.RIGHT
+        middle = round(place.start[0] if down else place.start[1])
+        first = round(place.start[1] if down else place.start[0])
+        last = round(place.stop[1] if down else place.stop[0])
+        box = (
+            (middle - far, first, middle + far, last)
+            if down
+            else (first, middle - far, last, middle + far)
+        )
+        crops = {}
+        for levelling, image in images.items():
+            crop = np.asarray(image.crop(box).convert("RGBA"))
+            crops[levelling] = crop if not down else crop.swapaxes(0, 1)
+        return crops
+
+    @staticmethod
+    def _step(pieces: list[np.ndarray]) -> tuple[float, float]:
+        """Return |ΔL*| and ΔE between the mean colours of two pieces."""
+        means = [
+            rgb2lab(piece[None, :, :3] / 255)[0].mean(axis=0)
+            for piece in pieces
+        ]
+        step = means[0] - means[1]
+        return abs(float(step[0])), float(np.linalg.norm(step))
 
     def _paper(self, crop: np.ndarray, paper: np.ndarray) -> np.ndarray:
         """Return the paper pixels of a crop (RGBA bytes) of one scan."""

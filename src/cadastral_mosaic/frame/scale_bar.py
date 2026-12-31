@@ -11,7 +11,7 @@ from scipy import ndimage
 
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
-from cadastral_mosaic.geometry import SIDES, Side, outward_normal
+from cadastral_mosaic.geometry import SIDES, Side, across_line, outward_normal
 from cadastral_mosaic.ink.extraction import InkExtractor
 
 
@@ -66,11 +66,12 @@ class ScaleBar:
             round(settings.near * short),
             round(settings.far * short) + 1,
         )
-        columns = (
-            start[0] + along[:, None] * direction[0] + offsets * outwards[0]
+        band = ndimage.map_coordinates(
+            ink,
+            across_line(start, direction, outwards, along, offsets),
+            order=1,
+            cval=0,
         )
-        rows = start[1] + along[:, None] * direction[1] + offsets * outwards[1]
-        band = ndimage.map_coordinates(ink, [rows, columns], order=1, cval=0)
         profile = self.inks.counted(band).mean(axis=1)
         window = max(3, round(settings.detrend * short) | 1)
         profile = profile - ndimage.median_filter(profile, window)

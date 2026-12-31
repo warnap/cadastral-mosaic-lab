@@ -25,6 +25,11 @@ Cell = tuple[int, int]  # column and row in half sections
 Position = tuple[int, int]  # px of the top left corner in the mosaic
 SeamTable = dict[tuple[Key, Key, SeamDirection, int], Seam]
 Form = frozenset[tuple[Key, int, int]]  # a layout wherever it lies
+Scored = tuple[dict[Key, Cell], float]  # a layout and its score
+# Cells beside a cell: a sheet's width (2 half sections) away, or a half.
+NEIGHBOUR_STEPS = [
+    (2 * sign, along) for sign in (1, -1) for along in (-1, 0, 1)
+] + [(along, 2 * sign) for sign in (1, -1) for along in (-1, 0, 1)]
 
 
 @dataclass(frozen=True)
@@ -161,50 +166,61 @@ class LayoutSearch:
         """
         if not connections:
             return None
-        cells: dict[Key, Cell] = {}
+        cells: dict[Key, Cell] = {connections[0].first: (0, 0)}
         total = 0.0
         pending = list(connections)
-        cells[pending[0].first] = (0, 0)
         while pending:
-            progress = False
-            for connection in list(pending):
-                first, second = connection.first, connection.second
-                if first not in cells and second not in cells:
-                    continue
-                step = (
-                    (2, connection.offset)
-                    if connection.where == SeamDirection.RIGHT
-                    else (connection.offset, 2)
-                )
-                if first in cells:
-                    column, row = cells[first]
-                    target, cell = second, (column + step[0], row + step[1])
-                else:
-                    column, row = cells[second]
-                    target, cell = first, (column - step[0], row - step[1])
-                if target in cells and cells[target] != cell:
-                    raise ValueError(
-                        f"declared connections disagree on {target}"
-                    )
-                cells[target] = cell
+            placed = [
+                connection
+                for connection in list(pending)
+                if self._place_declared(connection, cells)
+            ]
+            if not placed:
+                raise ValueError("declared connections do not form one group")
+            for connection in placed:
                 seam = self.matcher.seam_between(
-                    sheets[first],
-                    sheets[second],
+                    sheets[connection.first],
+                    sheets[connection.second],
                     connection.where,
                     connection.offset,
                 )
                 seam = replace(seam, declared=True)
+                first, second = connection.first, connection.second
                 table[(first, second, connection.where, connection.offset)] = (
                     seam
                 )
                 if seam.score > -1:
                     total += seam.score - self.settings.baseline
                 pending.remove(connection)
-                progress = True
-            if not progress:
-                raise ValueError("declared connections do not form one group")
         total -= self.settings.turn_cost * sum(bool(key[1]) for key in cells)
         return cells, total
+
+    @staticmethod
+    def _place_declared(
+        connection: Connection, cells: dict[Key, Cell]
+    ) -> bool:
+        """Put the sheet a declared connection adds in its cell; in place.
+
+        False while neither of its sheets has a cell yet.
+        """
+        first, second = connection.first, connection.second
+        if first not in cells and second not in cells:
+            return False
+        step = (
+            (2, connection.offset)
+            if connection.where == SeamDirection.RIGHT
+            else (connection.offset, 2)
+        )
+        if first in cells:
+            column, row = cells[first]
+            target, cell = second, (column + step[0], row + step[1])
+        else:
+            column, row = cells[second]
+            target, cell = first, (column - step[0], row - step[1])
+        if target in cells and cells[target] != cell:
+            raise ValueError(f"declared connections disagree on {target}")
+        cells[target] = cell
+        return True
 
     def _neighbours(
         self, cell: Cell, cells: dict[Key, Cell], key: Key, table: SeamTable
@@ -253,69 +269,20 @@ class LayoutSearch:
         numbers: list[int],
         table: SeamTable,
         candidates: list[Seam],
-        start: tuple[dict[Key, Cell], float] | None,
-    ) -> tuple[dict[Key, Cell], float, tuple[dict[Key, Cell], float] | None]:
+        start: Scored | None,
+    ) -> tuple[dict[Key, Cell], float, Scored | None]:
         """Assign sheets to grid cells by a beam search.
 
         Return the best layout, its score and the best different layout
         of as many sheets with its score (None if there is none).
         """
-        settings = self.settings
-        if start is not None:
-            starts = [start]
-        else:
-            starts = []
-            convincing = [
-                seam
-                for seam in candidates
-                if seam.score >= self.config.matching.min_score
-            ]
-            for seam in convincing[: settings.starts]:
-                step = (
-                    (2, seam.offset)
-                    if seam.where == SeamDirection.RIGHT
-                    else (seam.offset, 2)
-                )
-                cost = settings.turn_cost * (
-                    (seam.first[1] != 0) + (seam.second[1] != 0)
-                )
-                layout = {seam.first: (0, 0), seam.second: step}
-                starts.append((layout, seam.score - settings.baseline - cost))
-        beam = starts
+        beam = [start] if start is not None else self._starts(candidates)
         best = max(beam, key=lambda entry: entry[1]) if beam else ({}, 0.0)
-        seen = {canonical(cells): (cells, total) for cells, total in starts}
-        steps = [(2 * sign, along) for sign in (1, -1) for along in (-1, 0, 1)]
-        steps += [
-            (along, 2 * sign) for sign in (1, -1) for along in (-1, 0, 1)
-        ]
+        seen = {canonical(cells): (cells, total) for cells, total in beam}
         while beam:
-            grown: dict[Form, tuple[dict[Key, Cell], float]] = {}
-            for cells, total in beam:
-                taken = set(cells.values())
-                laid = {key[0] for key in cells}
-                free = {
-                    (column + across, row + down)
-                    for column, row in taken
-                    for across, down in steps
-                }
-                free -= taken
-                for number in numbers:
-                    if number in laid:
-                        continue
-                    for key in ((number, 0), (number, 2)):
-                        for cell in free:
-                            gain = self._gain(key, cell, cells, table)
-                            if gain <= 0:
-                                continue
-                            layout = {**cells, key: cell}
-                            form = canonical(layout)
-                            if (
-                                form not in grown
-                                or grown[form][1] < total + gain
-                            ):
-                                grown[form] = (layout, total + gain)
+            grown = self._grown(beam, numbers, table)
             beam = sorted(grown.values(), key=lambda entry: -entry[1])[
-                : settings.beam
+                : self.settings.beam
             ]
             for layout, total in beam:
                 form = canonical(layout)
@@ -323,17 +290,78 @@ class LayoutSearch:
                     seen[form] = (layout, total)
             if beam and beam[0][1] > best[1]:
                 best = beam[0]
-        # Layouts of as many sheets within ``tie`` of the best are a tie:
-        # the crossings decide (_evidence).
-        complete = [
-            (layout, total)
-            for layout, total in seen.values()
-            if len(layout) >= len(best[0])
+        return self._settled(best, list(seen.values()), table)
+
+    def _starts(self, candidates: list[Seam]) -> list[Scored]:
+        """Return layouts of two sheets to start from: convincing seams."""
+        settings = self.settings
+        starts = []
+        convincing = [
+            seam
+            for seam in candidates
+            if seam.score >= self.config.matching.min_score
         ]
+        for seam in convincing[: settings.starts]:
+            step = (
+                (2, seam.offset)
+                if seam.where == SeamDirection.RIGHT
+                else (seam.offset, 2)
+            )
+            cost = settings.turn_cost * (
+                (seam.first[1] != 0) + (seam.second[1] != 0)
+            )
+            layout = {seam.first: (0, 0), seam.second: step}
+            starts.append((layout, seam.score - settings.baseline - cost))
+        return starts
+
+    def _grown(
+        self, beam: list[Scored], numbers: list[int], table: SeamTable
+    ) -> dict[Form, Scored]:
+        """Return the layouts one sheet more than those of the beam.
+
+        Each sheet not laid yet, upright or upside down, in each free cell
+        beside a laid one where it gains; the best score of each form.
+        """
+        grown: dict[Form, Scored] = {}
+        for cells, total in beam:
+            taken = set(cells.values())
+            laid = {key[0] for key in cells}
+            free = {
+                (column + across, row + down)
+                for column, row in taken
+                for across, down in NEIGHBOUR_STEPS
+            }
+            free -= taken
+            for key in (
+                (number, turns)
+                for number in numbers
+                if number not in laid
+                for turns in (0, 2)
+            ):
+                for cell in free:
+                    gain = self._gain(key, cell, cells, table)
+                    if gain <= 0:
+                        continue
+                    layout = {**cells, key: cell}
+                    form = canonical(layout)
+                    if form not in grown or grown[form][1] < total + gain:
+                        grown[form] = (layout, total + gain)
+        return grown
+
+    def _settled(
+        self, best: Scored, seen: list[Scored], table: SeamTable
+    ) -> tuple[dict[Key, Cell], float, Scored | None]:
+        """Return the layout that wins a tie, its score and the runner-up.
+
+        Layouts of as many sheets within ``tie`` of the best are a tie:
+        the crossings decide (_evidence).
+        """
+        complete = [entry for entry in seen if len(entry[0]) >= len(best[0])]
         tied = [
             entry
             for entry in complete
-            if best[1] - entry[1] <= settings.tie * max(abs(best[1]), 1e-9)
+            if best[1] - entry[1]
+            <= self.settings.tie * max(abs(best[1]), 1e-9)
         ]
         if not tied:  # no seams to lay sheets out by
             return best[0], best[1], None

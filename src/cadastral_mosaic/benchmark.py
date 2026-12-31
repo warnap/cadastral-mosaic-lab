@@ -304,54 +304,17 @@ def table(scores: list[ArchiveScore]) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     """Benchmark every layout (or those named); write and print scores."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("layouts", nargs="*", help="layout names; none: all")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=workdir.OUTPUTS / "benchmark" / time.strftime("%Y%m%d-%H%M%S"),
-        help="folder for the results (default: workdir/outputs/benchmark)",
-    )
-    parser.add_argument(
-        "--edges",
-        action="store_true",
-        help="also compare every edge with every other (see diagnose)",
-    )
-    arguments = parser.parse_args(argv)
+    arguments = parsed(argv)
     arguments.output.mkdir(parents=True, exist_ok=True)
     pipeline = ArchivePipeline()
-    reporter = EdgeReporter(pipeline.config)
+    reporter = EdgeReporter(pipeline.config) if arguments.edges else None
     scores = []
     for path in Layout.files():
         if arguments.layouts and path.stem not in arguments.layouts:
             continue
-        layout = Layout.load(path)
-        archive_file = workdir.WORKDIR / f"{layout.directory}.zip"
-        if (
-            not archive_file.is_file()
-            and not (workdir.SCANS / layout.directory).is_dir()
-        ):
-            print(
-                f"{layout.village}: no archive in {workdir.WORKDIR}, skipped"
-            )
-            continue
-        start = time.time()
-        run = pipeline.detect(layout.directory)
-        if not run.maps:
-            print(f"{layout.village}: no map frame found, skipped")
-            continue
-        run = pipeline.lay_out(pipeline.straighten(run))
-        archive = score(run, path.stem, time.time() - start)
-        scores.append(archive)
-        record = details(run, archive)
-        if arguments.edges:
-            edges = reporter.report(run)
-            record["edges"] = plain(dataclasses.asdict(edges))
-            nowhere = ", ".join(str(scan) for scan in edges.nowhere) or "none"
-            print(f"{layout.village}: fits nowhere: {nowhere}")
-        result = arguments.output / f"{path.stem}.json"
-        result.write_text(json.dumps(record, indent=1, ensure_ascii=False))
-        print(f"{layout.village}: done in {archive.seconds:.0f} s", flush=True)
+        archive = benchmark_layout(path, pipeline, reporter, arguments.output)
+        if archive is not None:
+            scores.append(archive)
     summed = totals(scores)
     summary = {
         "archives": [plain(dataclasses.asdict(archive)) for archive in scores],
@@ -366,6 +329,62 @@ def main(argv: list[str] | None = None) -> None:
     for name, value in summed.items():
         print(f"{name}: {value}")
     print(f"\nresults in {arguments.output}")
+
+
+def parsed(argv: list[str] | None) -> argparse.Namespace:
+    """Return the command line's arguments."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("layouts", nargs="*", help="layout names; none: all")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=workdir.OUTPUTS / "benchmark" / time.strftime("%Y%m%d-%H%M%S"),
+        help="folder for the results (default: workdir/outputs/benchmark)",
+    )
+    parser.add_argument(
+        "--edges",
+        action="store_true",
+        help="also compare every edge with every other (see diagnose)",
+    )
+    return parser.parse_args(argv)
+
+
+def benchmark_layout(
+    path: Path,
+    pipeline: ArchivePipeline,
+    reporter: EdgeReporter | None,
+    output: Path,
+) -> ArchiveScore | None:
+    """Run and score one layout's archive; write its record to ``output``.
+
+    None when its archive is missing or holds no map frame; with a
+    ``reporter``, the edge report is added.
+    """
+    layout = Layout.load(path)
+    archive_file = workdir.WORKDIR / f"{layout.directory}.zip"
+    if (
+        not archive_file.is_file()
+        and not (workdir.SCANS / layout.directory).is_dir()
+    ):
+        print(f"{layout.village}: no archive in {workdir.WORKDIR}, skipped")
+        return None
+    start = time.time()
+    run = pipeline.detect(layout.directory)
+    if not run.maps:
+        print(f"{layout.village}: no map frame found, skipped")
+        return None
+    run = pipeline.lay_out(pipeline.straighten(run))
+    archive = score(run, path.stem, time.time() - start)
+    record = details(run, archive)
+    if reporter is not None:
+        edges = reporter.report(run)
+        record["edges"] = plain(dataclasses.asdict(edges))
+        nowhere = ", ".join(str(scan) for scan in edges.nowhere) or "none"
+        print(f"{layout.village}: fits nowhere: {nowhere}")
+    result = output / f"{path.stem}.json"
+    result.write_text(json.dumps(record, indent=1, ensure_ascii=False))
+    print(f"{layout.village}: done in {archive.seconds:.0f} s", flush=True)
+    return archive
 
 
 if __name__ == "__main__":

@@ -45,6 +45,9 @@
   parsed from layout files, which are unchanged.
 - `pipeline.ArchivePipeline` runs the stages for one archive; the archive
   notebook and the benchmark use it.
+- Long functions split into short ones; ruff now caps their size and
+  complexity (statements, branches, locals, parameters). Results are
+  identical: benchmark, exported map, figures and samples.
 - Sheets are straightened in parallel processes (`runtime.workers`), as
   frames are detected, and the exported PNG is compressed fast
   (`export.png_compression`): on Bartne straightening takes 22 s instead

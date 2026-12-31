@@ -97,20 +97,10 @@ class SeamMender:
         """
         settings = self.settings
         minimum = self.config.matching.min_crossings
-        along = 1 if seam.where == SeamDirection.RIGHT else 0
-        mine, theirs = seam.sides
-        first = (
-            laid[seam.first].edges[mine].positions + placed[seam.first][along]
-        )
-        second = (
-            laid[seam.second].edges[theirs].positions
-            + placed[seam.second][along]
-        )
-        if len(first) < minimum or len(second) < minimum:
+        found = self._differences(seam, placed, laid)
+        if found is None:
             return None
-        gaps = second[None, :] - first[:, None]
-        nearest = np.abs(gaps).argmin(axis=1)
-        differences = gaps[np.arange(len(first)), nearest]
+        first, differences = found
         reach = settings.reach * self.config.fragment.sheet_width
         close = np.abs(differences) <= reach
         if close.sum() < minimum:
@@ -129,3 +119,30 @@ class SeamMender:
             return None
         residual = float(np.sqrt(np.mean(misses[keep] ** 2)))
         return shift, tilt, residual
+
+    def _differences(
+        self,
+        seam: Seam,
+        placed: dict[Key, Position],
+        laid: dict[Key, MapFragment],
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return the first side's crossings and how far off the nearest.
+
+        Positions along the seam in the mosaic; None with fewer than
+        ``min_crossings`` on a side.
+        """
+        minimum = self.config.matching.min_crossings
+        along = 1 if seam.where == SeamDirection.RIGHT else 0
+        mine, theirs = seam.sides
+        first = (
+            laid[seam.first].edges[mine].positions + placed[seam.first][along]
+        )
+        second = (
+            laid[seam.second].edges[theirs].positions
+            + placed[seam.second][along]
+        )
+        if len(first) < minimum or len(second) < minimum:
+            return None
+        gaps = second[None, :] - first[:, None]
+        nearest = np.abs(gaps).argmin(axis=1)
+        return first, gaps[np.arange(len(first)), nearest]

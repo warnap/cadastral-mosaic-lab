@@ -186,38 +186,61 @@ class StripPlacer(Placer):
         left = {strip.number for strip in strips}
         while left:
             sides = self.built_sides(placed, laid)
-            strong = None
-            fitted = None
-            for strip in turned.values():
-                if strip.number not in left:
-                    continue
-                for side in sides:
-                    seam, position = self._slide_on(side, strip, laid)
-                    if (
-                        seam is not None
-                        and position is not None
-                        and seam.score >= self.settings.min_score
-                        and (strong is None or seam.score > strong[0].score)
-                        and not self.overlaps(strip, position, placed, laid)
-                    ):
-                        strong = (seam, strip, position)
-                    if strong is not None:
-                        continue
-                    for seam, position in self._fits_on(side, strip, laid):
-                        if self.overlaps(strip, position, placed, laid):
-                            continue
-                        turn = self.turn_cost if strip.turns else 0.0
-                        rank = (seam.crossings, seam.score - turn)
-                        if fitted is None or rank > fitted[0]:
-                            fitted = (rank, (seam, strip, position))
-            chosen = strong if strong is not None else (fitted and fitted[1])
-            if not chosen:
+            candidates = [
+                strip for strip in turned.values() if strip.number in left
+            ]
+            chosen = self._strong(candidates, sides, placed, laid)
+            if chosen is None:
+                chosen = self._fitted(candidates, sides, placed, laid)
+            if chosen is None:
                 return
             seam, strip, position = chosen
             placed[strip.key] = position
             laid[strip.key] = strip
             left.discard(strip.number)
             yield seam, strip, position
+
+    def _strong(
+        self,
+        strips: list[MapFragment],
+        sides: list[BuiltSide],
+        placed: dict[Key, Position],
+        laid: dict[Key, MapFragment],
+    ) -> tuple[Seam, MapFragment, Position] | None:
+        """Return the strip whose crossings match best beyond chance."""
+        strong = None
+        for strip in strips:
+            for side in sides:
+                seam, position = self._slide_on(side, strip, laid)
+                if (
+                    seam is not None
+                    and position is not None
+                    and seam.score >= self.settings.min_score
+                    and (strong is None or seam.score > strong[0].score)
+                    and not self.overlaps(strip, position, placed, laid)
+                ):
+                    strong = (seam, strip, position)
+        return strong
+
+    def _fitted(
+        self,
+        strips: list[MapFragment],
+        sides: list[BuiltSide],
+        placed: dict[Key, Position],
+        laid: dict[Key, MapFragment],
+    ) -> tuple[Seam, MapFragment, Position] | None:
+        """Return the strip that fits flush best: most crossings, score."""
+        fitted = None
+        for strip in strips:
+            turn = self.turn_cost if strip.turns else 0.0
+            for side in sides:
+                for seam, position in self._fits_on(side, strip, laid):
+                    if self.overlaps(strip, position, placed, laid):
+                        continue
+                    rank = (seam.crossings, seam.score - turn)
+                    if fitted is None or rank > fitted[0]:
+                        fitted = (rank, (seam, strip, position))
+        return fitted[1] if fitted is not None else None
 
     def _on_side(
         self,
@@ -246,17 +269,22 @@ class StripPlacer(Placer):
                 min(member[2], along + length) - max(member[1], along)
             ),
         )
-        offset = along - begin  # the strip along that fragment
         sheet = laid[key]
-        where = (
-            SeamDirection.BELOW
-            if side.side.is_horizontal
-            else SeamDirection.RIGHT
-        )
+        offset = along - begin  # the strip along that fragment
         if side.side.is_far:
-            first, second, shift = sheet, strip, offset
+            pair, shift = (sheet, strip), offset
         else:
-            first, second, shift = strip, sheet, -offset
+            pair, shift = (strip, sheet), -offset
+        return self._profile_seam(pair, side.side, shift), position
+
+    def _profile_seam(
+        self, pair: tuple[MapFragment, MapFragment], side: Side, shift: int
+    ) -> Seam:
+        """Return the seam of a pair by their profiles' correlation."""
+        first, second = pair
+        where = (
+            SeamDirection.BELOW if side.is_horizontal else SeamDirection.RIGHT
+        )
         mine, theirs = where.sides
         scores, windows = self.matcher.scores_at(
             first.edges[mine].profile,
@@ -264,7 +292,7 @@ class StripPlacer(Placer):
             np.array([shift]),
         )
         correlation = float(scores[0])
-        seam = Seam(
+        return Seam(
             first.key,
             second.key,
             where,
@@ -273,7 +301,6 @@ class StripPlacer(Placer):
             correlation,
             windows=int(windows[0]),
         )
-        return seam, position
 
     def _slide_on(
         self,
@@ -406,25 +433,52 @@ class FlapPlacer(Placer):
         Both are aligned on their frames before any cut: the strip's start
         on the sheet's, the strip beyond the sheet's frame line.
         """
+        mine = side.sheet_side
+        before = Side.LEFT if mine.is_horizontal else Side.TOP
+        length = sheet.size[0] if mine.is_horizontal else sheet.size[1]
+        centre = strip.cut.get(before, 0) - sheet.cut.get(before, 0)
+        shift, matched = self.matcher.refine_shift(
+            sheet.edges[mine].crossings,
+            strip.edges[mine.opposite].crossings,
+            length,
+            centre,
+        )
+        position = self._beside(sheet, strip, side, at, shift)
+        first, second = sheet.key, strip.key
+        where = (
+            SeamDirection.BELOW if mine.is_horizontal else SeamDirection.RIGHT
+        )
+        if not mine.is_far:  # the strip lies before the sheet
+            first, second, shift = second, first, -shift
+        seam = Seam(
+            first,
+            second,
+            where,
+            shift,
+            0.0,
+            crossings=matched,
+            kind=SeamKind.LAYOUT,
+        )
+        return seam, position
+
+    @staticmethod
+    def _beside(
+        sheet: MapFragment,
+        strip: MapFragment,
+        side: FlapSide,
+        at: Position,
+        shift: int,
+    ) -> Position:
+        """Return where a strip lies beside a sheet at ``at``, ``shift`` along.
+
+        Beyond the sheet's frame line, both aligned on their frames before
+        any cut.
+        """
         left, top = at
         width, height = sheet.size
         strip_width, strip_height = strip.size
         sheet_cut, strip_cut = sheet.cut, strip.cut
-        mine = side.sheet_side
-        theirs = mine.opposite
-        if mine.is_horizontal:
-            length = width
-            centre = strip_cut.get(Side.LEFT, 0) - sheet_cut.get(Side.LEFT, 0)
-        else:
-            length = height
-            centre = strip_cut.get(Side.TOP, 0) - sheet_cut.get(Side.TOP, 0)
-        shift, matched = self.matcher.refine_shift(
-            sheet.edges[mine].crossings,
-            strip.edges[theirs].crossings,
-            length,
-            centre,
-        )
-        position = {
+        return {
             FlapSide.LEFT_OF: (
                 left
                 - sheet_cut.get(Side.LEFT, 0)
@@ -454,19 +508,3 @@ class FlapPlacer(Placer):
                 + strip_cut.get(Side.TOP, 0),
             ),
         }[side]
-        first, second = sheet.key, strip.key
-        where = (
-            SeamDirection.BELOW if mine.is_horizontal else SeamDirection.RIGHT
-        )
-        if not mine.is_far:  # the strip lies before the sheet
-            first, second, shift = second, first, -shift
-        seam = Seam(
-            first,
-            second,
-            where,
-            shift,
-            0.0,
-            crossings=matched,
-            kind=SeamKind.LAYOUT,
-        )
-        return seam, position

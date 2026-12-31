@@ -31,7 +31,7 @@ from scipy import ndimage
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.bowed_sides import SideFollower
-from cadastral_mosaic.frame.ink_check import InkCheck, InkVerifier
+from cadastral_mosaic.frame.ink_check import InkCheck, InkLayer, InkVerifier
 from cadastral_mosaic.frame.lines import LineCandidate, LineDetector
 from cadastral_mosaic.frame.scale_bar import ScaleBar, TickPeriod
 from cadastral_mosaic.geometry import (
@@ -209,11 +209,33 @@ class FrameDetector:
         work = self.preparer.prepare(scan)
         found = self.find_in_work_copy(work.dark, work.sheet)
         ink = self.inks.layer(scan, work.paper)
+        result = self._first_result(work, found, ink)
+        if found.status == FrameStatus.NO_FRAME:
+            return result
+        frame = self._on_scan(scan, ink, result)
+        result.corners = frame * work.scale
+        layer = InkLayer(ink, work.inner, work.scale)
+        result.ink_check = self.verifier.verify_with_ink(
+            layer, frame, result.along_edge
+        )
+        result.ticks = self.scale_bar.periods(ink, frame, result.along_edge)
+        result.tick_period = self.scale_bar.scan_period(result.ticks)
+        del ink
+        for problem in result.ink_check.problems:
+            result.add_reason(problem)
+        self._colour_outside_frame(result)
+        result.frame = frame
+        return result
+
+    def _first_result(
+        self, work: WorkCopy, found: WorkFrame, ink: np.ndarray
+    ) -> FrameResult:
+        """Return the result as found on the working copy."""
         view = Image.fromarray((ink * 255).astype(np.uint8))
         ink_view = np.asarray(
             view.resize(work.sheet.shape[::-1], Image.Resampling.BOX)
         )
-        result = FrameResult(
+        return FrameResult(
             status=found.status,
             reason=found.reason,
             how=found.how,
@@ -227,30 +249,31 @@ class FrameDetector:
             kept=np.zeros_like(work.sheet),
             corners=found.corners,
         )
-        if found.status == FrameStatus.NO_FRAME:
-            return result
-        scale = work.scale
+
+    def _on_scan(
+        self, scan: np.ndarray, ink: np.ndarray, result: FrameResult
+    ) -> np.ndarray:
+        """Return the frame refined on the scan, sides found and followed.
+
+        Sides along the sheet's edge are looked for in the ink, sides move
+        out to the lines the frame runs on to, and each side follows the
+        paper's bow (``edges``).
+        """
+        work, found, scale = result.work, result.found, result.work.scale
         darkness = self.inks.darkness(scan, work.paper)
         lines = self.at_full_resolution(darkness, found, scale)
+        layer = InkLayer(ink, work.inner, scale)
         from_ink = self.verifier.missing_from_ink(
-            ink, darkness, lines, result.along_edge, work.inner, scale
+            layer, darkness, lines, result.along_edge
         )
         for side, share in from_ink.items():
             result.how[side] = SideSource.INK
             result.cover[side] = share
         if from_ink:
-            weak = [
-                side for side in SIDES if result.cover[side] < self.min_cover
-            ]
-            result.status = FrameStatus.AMBIGUOUS if weak else FrameStatus.OK
-            result.reason = (
-                f"weak or missing: {' '.join(label(side) for side in weak)}"
-                if weak
-                else ""
-            )
+            result.status, result.reason = self._graded(result.cover)
             result.confidence = min(result.cover.values())
         result.moved = self.verifier.take_outer_lines(
-            ink, darkness, lines, result.along_edge, work.inner, scale
+            layer, darkness, lines, result.along_edge
         )
         frame = corners_of(lines)
         if frame is None:
@@ -259,16 +282,25 @@ class FrameDetector:
         frame, result.edges = self.follower.sample_sides(
             darkness, frame, result.along_edge
         )
-        del darkness
-        result.corners = frame * scale
-        result.ink_check = self.verifier.verify_with_ink(
-            ink, frame, result.along_edge, work.inner, scale
-        )
-        result.ticks = self.scale_bar.periods(ink, frame, result.along_edge)
-        result.tick_period = self.scale_bar.scan_period(result.ticks)
-        del ink
-        for problem in result.ink_check.problems:
-            result.add_reason(problem)
+        return frame
+
+    def _graded(self, cover: dict[Side, float]) -> tuple[FrameStatus, str]:
+        """Return the status and reason of sides covered this much."""
+        weak = [side for side in SIDES if cover[side] < self.min_cover]
+        if not weak:
+            return FrameStatus.OK, ""
+        names = " ".join(label(side) for side in weak)
+        return FrameStatus.AMBIGUOUS, f"weak or missing: {names}"
+
+    def _colour_outside_frame(self, result: FrameResult) -> None:
+        """Note map colour outside the frame; set what is shown and kept.
+
+        Coloured areas outside the frame not touching the sheet's edge (a
+        colour chart) are kept; too much map colour outside makes the
+        frame ambiguous. A frame holds a map with enough colour inside.
+        """
+        work = result.work
+        assert result.corners is not None
         kept = self.colour_outside(
             work.classes.colour, result.corners, work.sheet
         )
@@ -283,10 +315,8 @@ class FrameDetector:
             )
         result.shown = work.paper_area | crop
         result.kept = kept
-        result.frame = frame
         colour = work.classes.colour[inside]
         result.holds_map = bool(colour.mean() >= self.config.min_map_colour)
-        return result
 
     def find_in_work_copy(
         self, dark: np.ndarray, sheet: np.ndarray
@@ -304,22 +334,10 @@ class FrameDetector:
         found = WorkFrame(
             FrameStatus.NO_FRAME, "", grouped, segments, how, cover
         )
-        sides: dict[Side, Line] = {}
-        for side, candidate in chosen.items():
-            if candidate is not None:
-                fitted = self.lines.fit(candidate.segments)
-                sides[side] = self.lines.refine(
-                    dark, fitted, candidate.segments
-                )
-        for side in SIDES:
-            if side not in sides:
-                other = sides.get(side.opposite)
-                if other is None:
-                    found.reason = (
-                        f"no lines on {label(side)} and its opposite side"
-                    )
-                    return found
-                sides[side] = self.edge_line(sheet, side, other.direction)
+        sides = self._sides(dark, sheet, chosen)
+        if isinstance(sides, str):
+            found.reason = sides
+            return found
         found.sides = sides
         for side, candidate in chosen.items():
             if candidate is not None:
@@ -335,19 +353,39 @@ class FrameDetector:
             found.reason = rejection
             found.proposal = corners
             return found
-        weak = [side for side in SIDES if cover[side] < self.min_cover]
-        found.status = FrameStatus.AMBIGUOUS if weak else FrameStatus.OK
-        found.reason = (
-            f"weak or missing: {' '.join(label(side) for side in weak)}"
-            if weak
-            else ""
-        )
+        found.status, found.reason = self._graded(cover)
         found.corners = corners
         found.confidence = min(cover.values())
         found.line_confidence = min(
             cover[side] for side in SIDES if how[side] == SideSource.LINE
         )
         return found
+
+    def _sides(
+        self,
+        dark: np.ndarray,
+        sheet: np.ndarray,
+        chosen: dict[Side, LineCandidate | None],
+    ) -> dict[Side, Line] | str:
+        """Return the four sides on the working copy, or why there are none.
+
+        Chosen lines are fitted and refined; a side without one runs
+        along the sheet's edge, parallel to the opposite side.
+        """
+        sides: dict[Side, Line] = {}
+        for side, candidate in chosen.items():
+            if candidate is not None:
+                fitted = self.lines.fit(candidate.segments)
+                sides[side] = self.lines.refine(
+                    dark, fitted, candidate.segments
+                )
+        for side in SIDES:
+            if side not in sides:
+                other = sides.get(side.opposite)
+                if other is None:
+                    return f"no lines on {label(side)} and its opposite side"
+                sides[side] = self.edge_line(sheet, side, other.direction)
+        return sides
 
     def edge_line(
         self, sheet: np.ndarray, side: Side, direction: np.ndarray

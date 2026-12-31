@@ -167,6 +167,26 @@ def polygon_mask(corners: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
     return np.asarray(image, dtype=bool)
 
 
+def across_line(
+    start: np.ndarray,
+    direction: np.ndarray,
+    normal: np.ndarray,
+    along: np.ndarray,
+    across: np.ndarray,
+) -> list[np.ndarray]:
+    """Return the (rows, columns) of points along a line and across it.
+
+    ``along`` (any shape) are steps along ``direction`` from ``start``,
+    ``across`` steps along ``normal``; the result has their shapes joined,
+    for ``ndimage.map_coordinates``.
+    """
+    steps = along[..., None]
+    return [
+        start[1] + steps * direction[1] + across * normal[1],
+        start[0] + steps * direction[0] + across * normal[0],
+    ]
+
+
 def offsets_across(band: float) -> np.ndarray:
     """Return offsets from -band to band (inclusive) every pixel."""
     return np.arange(-band, band + 0.5, 1.0)
