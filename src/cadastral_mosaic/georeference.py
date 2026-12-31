@@ -20,10 +20,10 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
-from cadastral_mosaic.warping import map_channels
 
 Point = tuple[float, float]
 Pair = tuple[Point, Point]  # (column, row) on the map, (easting, northing)
@@ -179,15 +179,32 @@ class Georeferencer:
         the result is transparent.
         """
         rows, columns = shape
-        eastings = extent.west + (np.arange(columns) + 0.5) * (
-            extent.width / columns
+        # Ground at the centre of orthophoto pixel (row, column), and the
+        # map's (column, row) there, both affine in (row, column).
+        step = np.array(
+            [[0, extent.width / columns], [-extent.height / rows, 0]]
         )
-        northings = extent.north - (np.arange(rows) + 0.5) * (
-            extent.height / rows
+        start = np.array(
+            [
+                extent.west + step[0, 1] / 2,
+                extent.north + step[1, 0] / 2,
+            ]
         )
-        grid_east, grid_north = np.meshgrid(eastings, northings)
-        ground = np.column_stack([grid_east.ravel(), grid_north.ravel()])
-        pixels = transform.pixels(ground) * scale - 0.5  # to pixel centres
-        coordinates = np.stack([pixels[:, 1], pixels[:, 0]])
-        warped = map_channels(image[..., :4], coordinates)
-        return warped.reshape(rows, columns, 4)
+        inverse = np.linalg.inv(transform.matrix[:, :2])
+        swap = np.array([[0, 1], [1, 0]])  # (column, row) to (row, column)
+        matrix = swap @ (scale * inverse @ step)
+        offset = swap @ (
+            scale * inverse @ (start - transform.matrix[:, 2]) - 0.5
+        )  # to pixel centres
+        channels = [
+            ndimage.affine_transform(
+                image[..., channel],
+                matrix,
+                offset=offset,
+                output_shape=shape,
+                order=1,
+                cval=0,
+            )
+            for channel in range(4)
+        ]
+        return np.stack(channels, axis=-1)

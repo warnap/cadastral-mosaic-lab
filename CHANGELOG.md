@@ -59,6 +59,9 @@
   `ndimage.mean`, sheet pairs by `itertools.combinations`; both tick
   period votes share `largest_agreeing`; fewer copies of sampled
   images. Results unchanged.
+- The georeferenced preview is warped by `ndimage.affine_transform`
+  without a grid of coordinates: about a quarter faster and lighter;
+  a value differs by at most 1 in a few pixels.
 - Sheets are straightened in parallel processes (`runtime.workers`), as
   frames are detected, and the exported PNG is compressed fast
   (`export.png_compression`): on Bartne straightening takes 22 s instead
