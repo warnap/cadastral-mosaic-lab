@@ -62,6 +62,9 @@
 - The georeferenced preview is warped by `ndimage.affine_transform`
   without a grid of coordinates: about a quarter faster and lighter;
   a value differs by at most 1 in a few pixels.
+- The scale bar's autocorrelation by `signal.correlate` (FFT): the
+  benchmark runs about a fifth faster; tick strengths move by under
+  1e-14 and every frame, period, seam and placement is unchanged.
 - Sheets are straightened in parallel processes (`runtime.workers`), as
   frames are detected, and the exported PNG is compressed fast
   (`export.png_compression`): on Bartne straightening takes 22 s instead

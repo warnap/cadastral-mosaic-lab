@@ -7,7 +7,7 @@ frame is 25 ticks wide, whatever the scan's resolution.
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import ndimage
+from scipy import ndimage, signal
 
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
@@ -99,9 +99,7 @@ class ScaleBar:
     def _period(self, profile: np.ndarray, ink: np.ndarray) -> TickPeriod:
         """Return the period a profile repeats with, and how clearly."""
         settings = self.config
-        correlation = np.correlate(profile, profile, "full")[
-            profile.size - 1 :
-        ]
+        correlation = signal.correlate(profile, profile)[profile.size - 1 :]
         if correlation[0] <= 0:
             return TickPeriod(None, 0.0)
         correlation = correlation / correlation[0]
