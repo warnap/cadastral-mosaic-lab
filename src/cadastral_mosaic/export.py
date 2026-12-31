@@ -52,6 +52,20 @@ class Gap:
     columns: np.ndarray
 
 
+@dataclass(frozen=True)
+class Edge:
+    """A fragment's edge on the canvas: a row (``across`` 0) or column.
+
+    It spans ``span`` (columns or rows); the fragment lies before it
+    (``inwards``: after it).
+    """
+
+    position: int
+    span: tuple[int, int]
+    across: int
+    inwards: bool
+
+
 @dataclass
 class MapCanvas:
     """The map being assembled: an RGBA image per levelling, one owner."""
@@ -86,27 +100,19 @@ class MapCanvas:
         fragment's edge (``depth``) wins, so the seam falls midway; the
         same pixels win in every image.
         """
-        at_column, at_row = at
-        rgb = next(iter(images.values()))
-        height, width = self.owner.shape
-        left, top = max(0, at_column), max(0, at_row)
-        right = min(width, at_column + rgb.shape[1])
-        bottom = min(height, at_row + rgb.shape[0])
-        if right <= left or bottom <= top:
+        shape = next(iter(images.values())).shape[:2]
+        overlap = self._overlap(shape, at)
+        if overlap is None:
             return
-        rows = np.arange(top, bottom) - at_row
-        columns = np.arange(left, right) - at_column
+        area, own = overlap
+        rows = np.arange(area[0].start, area[0].stop) - at[1]
+        columns = np.arange(area[1].start, area[1].stop) - at[0]
         from_edge = np.minimum(
-            np.minimum(rows, rgb.shape[0] - 1 - rows)[:, None],
-            np.minimum(columns, rgb.shape[1] - 1 - columns)[None, :],
+            np.minimum(rows, shape[0] - 1 - rows)[:, None],
+            np.minimum(columns, shape[1] - 1 - columns)[None, :],
         )
         mine = np.minimum(from_edge, 255).astype(np.uint8)
-        area = (slice(top, bottom), slice(left, right))
         wins = mine >= self.depth[area]
-        own = (
-            slice(top - at_row, bottom - at_row),
-            slice(left - at_column, right - at_column),
-        )
         for levelling, image in images.items():
             target = self.images[levelling][area]
             target[..., :3][wins] = image[own][wins]
@@ -114,52 +120,69 @@ class MapCanvas:
         self.owner[area][wins] = index
         self.depth[area][wins] = mine[wins]
 
-    def bridge(
-        self,
-        index: int,
-        edge: int,
-        span: tuple[int, int],
-        half: int,
-        reach: int,
-        across: int,
-        inwards: bool,
-    ) -> None:
+    def _overlap(
+        self, shape: tuple[int, ...], at: tuple[int, int]
+    ) -> tuple[tuple[slice, slice], tuple[slice, slice]] | None:
+        """Return where an image at (column, row) overlaps the canvas.
+
+        The canvas's rows and columns, and the image's own; None when it
+        lies off the canvas.
+        """
+        at_column, at_row = at
+        height, width = self.owner.shape
+        left, top = max(0, at_column), max(0, at_row)
+        right = min(width, at_column + shape[1])
+        bottom = min(height, at_row + shape[0])
+        if right <= left or bottom <= top:
+            return None
+        return (
+            (slice(top, bottom), slice(left, right)),
+            (
+                slice(top - at_row, bottom - at_row),
+                slice(left - at_column, right - at_column),
+            ),
+        )
+
+    def bridge(self, index: int, edge: Edge, half: int, reach: int) -> None:
         """Paint over the gap where a fragment meets the next one beyond.
 
-        ``edge`` is the fragment's edge, a row (``across`` 0) or column of
-        the canvas over ``span``; the fragment lies before it
-        (``inwards``: after it). Within ``reach`` px of the edge, the gap
+        Within ``reach`` px of the fragment's ``edge``, the gap
         runs from where the fragment's own pixels end (deeper pixels of a
         neighbour win an overlap) to where the next one's begin. It is
         painted, per line across it, linearly from the mean colour of
         ``half`` px on one side to that on the other; fragments that meet
         are left as they are.
         """
-        owners = self._view(self.owner, across, inwards)
-        if inwards:
-            edge = owners.shape[0] - edge
-        for gap in self._gaps(owners, index, edge, span, half, reach):
+        owners = self._view(self.owner, edge)
+        position = edge.position
+        if edge.inwards:
+            position = owners.shape[0] - position
+        found = self._gaps(
+            owners, index, position, edge.span, half=half, reach=reach
+        )
+        for gap in found:
             for image in self.images.values():
-                self._paint(self._view(image, across, inwards), gap, half)
+                self._paint(self._view(image, edge), gap, half)
 
     @staticmethod
-    def _view(array: np.ndarray, across: int, inwards: bool) -> np.ndarray:
+    def _view(array: np.ndarray, edge: Edge) -> np.ndarray:
         """Return a view where the edge is a row, looking outwards."""
-        view = array if across == 0 else array.swapaxes(0, 1)
-        return view[::-1] if inwards else view
+        view = array if edge.across == 0 else array.swapaxes(0, 1)
+        return view[::-1] if edge.inwards else view
 
     @staticmethod
     def _gaps(
         owners: np.ndarray,
         index: int,
-        edge: int,
+        position: int,
         span: tuple[int, int],
+        *,
         half: int,
         reach: int,
     ) -> list[Gap]:
         """Return the gaps beyond a fragment's edge, alike lines together."""
         start, stop = max(0, span[0]), min(owners.shape[1], span[1])
-        low, high = edge - reach, edge + reach
+        low, high = position - reach, position + reach
         if low - 2 * half < 0 or high + 2 * half > owners.shape[0]:
             return []
         if stop <= start:
@@ -216,6 +239,7 @@ class MapExporter:
         mask: np.ndarray,
         sources: dict[int, FragmentSource],
         factor: float,
+        *,
         paths: dict[Levelling, Path],
         area: VillageArea | None = None,
         bends: dict[Key, Bends] | None = None,
@@ -244,13 +268,17 @@ class MapExporter:
                 sources[key[0]],
                 factor,
                 half,
-                levellings,
-                (bends or {}).get(key, []),
+                levellings=levellings,
+                bends=(bends or {}).get(key, []),
             )
             at = self._on_canvas(place, origin, factor)
             canvas.paste(images, at, index)
-        self._bridge_gaps(canvas, placed, laid, origin, factor, half)
-        alpha = self._alpha(canvas, mask, area, placed, laid, factor)
+        self._bridge_gaps(
+            canvas, placed, laid, origin, factor=factor, half=half
+        )
+        alpha = self._alpha(
+            canvas, placed, laid, mask=mask, area=area, factor=factor
+        )
         self._save(canvas, alpha, paths)
         return width, height
 
@@ -275,6 +303,7 @@ class MapExporter:
         source: FragmentSource,
         factor: float,
         half: int,
+        *,
         levellings: list[Levelling],
         bends: Bends,
     ) -> dict[Levelling, np.ndarray]:
@@ -381,6 +410,7 @@ class MapExporter:
         placed: Placed,
         laid: Laid,
         origin: tuple[int, int],
+        *,
         factor: float,
         half: int,
     ) -> None:
@@ -391,23 +421,23 @@ class MapExporter:
             fragment_width, fragment_height = laid[key].size
             last_column = first_column + round(fragment_width * factor)
             last_row = first_row + round(fragment_height * factor)
-            for edge, start, stop, across, inwards in (
-                (last_row, first_column, last_column, 0, False),
-                (first_row, first_column, last_column, 0, True),
-                (last_column, first_row, last_row, 1, False),
-                (first_column, first_row, last_row, 1, True),
+            columns, rows = (first_column, last_column), (first_row, last_row)
+            for edge in (
+                Edge(last_row, columns, 0, inwards=False),
+                Edge(first_row, columns, 0, inwards=True),
+                Edge(last_column, rows, 1, inwards=False),
+                Edge(first_column, rows, 1, inwards=True),
             ):
-                canvas.bridge(
-                    index, edge, (start, stop), half, reach, across, inwards
-                )
+                canvas.bridge(index, edge, half, reach)
 
     def _alpha(
         self,
         canvas: MapCanvas,
-        mask: np.ndarray,
-        area: VillageArea | None,
         placed: Placed,
         laid: Laid,
+        *,
+        mask: np.ndarray,
+        area: VillageArea | None,
         factor: float,
     ) -> np.ndarray:
         """Return the map's opacity: the mask, or the cut on the red line."""

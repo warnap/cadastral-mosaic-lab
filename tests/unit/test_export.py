@@ -1,6 +1,6 @@
 import numpy as np
 
-from cadastral_mosaic.export import MapCanvas
+from cadastral_mosaic.export import Edge, MapCanvas
 from cadastral_mosaic.paper import Levelling
 
 
@@ -17,7 +17,7 @@ def two_fragments(gap: int) -> MapCanvas:
 
 def bridge(canvas: MapCanvas) -> None:
     """Paint the seam on fragment 1's right edge (column 10)."""
-    canvas.bridge(1, 10, (0, 8), half=2, reach=6, across=1, inwards=False)
+    canvas.bridge(1, Edge(10, (0, 8), 1, inwards=False), half=2, reach=6)
 
 
 def test_fragments_that_meet_are_left_as_they_are() -> None:

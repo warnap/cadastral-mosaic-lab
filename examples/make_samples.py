@@ -70,10 +70,7 @@ def main() -> None:
         scan_number: MapFragment.from_scan(
             scan_number,
             scans[scan_number],
-            results[scan_number].frame,
-            results[scan_number].edges,
-            results[scan_number].paper,
-            results[scan_number].status,
+            results[scan_number].summary(f"scan {scan_number}"),
             scale,
         )
         for scan_number in results

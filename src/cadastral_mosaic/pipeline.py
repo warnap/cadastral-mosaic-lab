@@ -28,8 +28,7 @@ from cadastral_mosaic.fragment import (
     median_frame_width,
 )
 from cadastral_mosaic.frame.batch import detect_files
-from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
-from cadastral_mosaic.geometry import Side
+from cadastral_mosaic.frame.detection import FrameSummary
 from cadastral_mosaic.layout.files import Layout
 from cadastral_mosaic.layout.grid import ConnectionGrid, SeamCheck, Verdict
 from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
@@ -40,28 +39,13 @@ Box = tuple[float, float, float, float]  # left, top, right, bottom
 
 
 def straighten_file(
-    path: str,
-    frame: np.ndarray,
-    edges: dict[Side, np.ndarray] | None,
-    paper: np.ndarray,
-    status: FrameStatus,
-    scale: float,
-    config: Config,
-    tick_period: float | None,
+    path: str, found: FrameSummary, scale: float, config: Config
 ) -> MapFragment:
     """Straighten the map sheet of one scan file (for a worker process)."""
     with Image.open(path) as opened:
         scan = np.asarray(opened.convert("RGB"))
     return MapFragment.from_scan(
-        number(Path(path)),
-        scan,
-        frame,
-        edges,
-        paper,
-        status,
-        scale,
-        config,
-        tick_period,
+        number(Path(path)), scan, found, scale, config
     )
 
 
@@ -168,22 +152,12 @@ class ArchivePipeline:
         context = multiprocessing.get_context("spawn")
         workers = self.config.runtime.workers
         with ProcessPoolExecutor(workers, mp_context=context) as pool:
-            futures = []
-            for path, summary, frame in maps:
-                assert summary.paper is not None
-                futures.append(
-                    pool.submit(
-                        straighten_file,
-                        str(path),
-                        frame,
-                        summary.edges,
-                        summary.paper,
-                        summary.status,
-                        run.scale,
-                        self.config,
-                        summary.tick_period,
-                    )
+            futures = [
+                pool.submit(
+                    straighten_file, str(path), summary, run.scale, self.config
                 )
+                for path, summary, _ in maps
+            ]
             run.fragments = [future.result() for future in futures]
         run.fragments, run.scales = ScaleMatcher(self.config).match(
             run.fragments
@@ -229,9 +203,9 @@ class ArchivePipeline:
             area.inside,
             run.sources(),
             scale / run.scale,
-            paths,
-            area,
-            grid.bends,
+            paths=paths,
+            area=area,
+            bends=grid.bends,
         )
 
     def seam_places(
@@ -252,58 +226,87 @@ class ArchivePipeline:
         for key, (left, top) in grid.placed.items():
             width, height = grid.laid[key].size
             boxes[key] = (left, top, left + width, top + height)
-        left_edge = min(box[0] for box in boxes.values())
-        top_edge = min(box[1] for box in boxes.values())
+        origin = (
+            min(box[0] for box in boxes.values()),
+            min(box[1] for box in boxes.values()),
+        )
         factor = scale / run.scale
-
-        def on_png(column: float, row: float) -> tuple[float, float]:
-            return (column - left_edge) * factor, (row - top_edge) * factor
-
         weak = EdgeMatcher(self.config).is_weak
         places = []
-        joined = set()
         for seam, check in zip(grid.seams, run.verdicts, strict=True):
             if seam.first not in boxes or seam.second not in boxes:
                 continue
-            start, stop = self._meeting(
-                boxes[seam.first], boxes[seam.second], seam.where
+            start, stop = self._line_on_png(
+                boxes[seam.first],
+                boxes[seam.second],
+                seam.where,
+                origin,
+                factor,
             )
             places.append(
                 SeamPlace(
                     seam.first,
                     seam.second,
                     seam.where,
-                    on_png(*start),
-                    on_png(*stop),
+                    start,
+                    stop,
                     seam,
                     check,
                     weak(seam),
                     factor,
                 )
             )
-            joined.add(frozenset((seam.first, seam.second)))
+        joined = {frozenset((place.first, place.second)) for place in places}
+        for first, second, where in self._contacts(boxes, joined):
+            start, stop = self._line_on_png(
+                boxes[first], boxes[second], where, origin, factor
+            )
+            places.append(
+                SeamPlace(first, second, where, start, stop, factor=factor)
+            )
+        return places
+
+    def _contacts(
+        self, boxes: dict[Key, Box], joined: set[frozenset[Key]]
+    ) -> list[tuple[Key, Key, SeamDirection]]:
+        """Return fragments that touch without a seam of their own.
+
+        No further apart than ``export.contact``; each pair once.
+        """
         reach = self.config.export.contact * self.config.fragment.sheet_width
+        found: list[tuple[Key, Key, SeamDirection]] = []
+        seen = set(joined)
         keys = sorted(boxes)
         for first in keys:
             for second in keys:
-                if first == second or frozenset((first, second)) in joined:
+                if first == second or frozenset((first, second)) in seen:
                     continue
                 where = self._touching(boxes[first], boxes[second], reach)
-                if where is None:
-                    continue
-                start, stop = self._meeting(boxes[first], boxes[second], where)
-                places.append(
-                    SeamPlace(
-                        first,
-                        second,
-                        where,
-                        on_png(*start),
-                        on_png(*stop),
-                        factor=factor,
-                    )
-                )
-                joined.add(frozenset((first, second)))
-        return places
+                if where is not None:
+                    found.append((first, second, where))
+                    seen.add(frozenset((first, second)))
+        return found
+
+    def _line_on_png(
+        self,
+        first: Box,
+        second: Box,
+        where: SeamDirection,
+        origin: tuple[float, float],
+        factor: float,
+    ) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Return the ends on the PNG of the line where two boxes meet."""
+        ends = self._meeting(first, second, where)
+        return (
+            (
+                (ends[0][0] - origin[0]) * factor,
+                (ends[0][1] - origin[1]) * factor,
+            ),
+            (
+                (ends[1][0] - origin[0]) * factor,
+                (ends[1][1] - origin[1]) * factor,
+            ),
+        )
 
     @staticmethod
     def _touching(
