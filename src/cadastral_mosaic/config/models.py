@@ -265,6 +265,7 @@ class ExportConfig(Section):
     contact: float
     sharpen_radius: float
     sharpen_amount: float
+    png_compression: int
 
 
 class PaperConfig(Section):

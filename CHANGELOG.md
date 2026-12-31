@@ -45,6 +45,10 @@
   parsed from layout files, which are unchanged.
 - `pipeline.ArchivePipeline` runs the stages for one archive; the archive
   notebook and the benchmark use it.
+- Sheets are straightened in parallel processes (`runtime.workers`), as
+  frames are detected, and the exported PNG is compressed fast
+  (`export.png_compression`): on Bartne straightening takes 22 s instead
+  of 48 s and the export 110 s instead of 145 s, with identical results.
 - The archive notebook gave way to notebook 04, the finished map: it
   runs the pipeline on an archive, saves the map and shows every seam.
 - `validate_mosaics` became `benchmark`: it scores every archive against

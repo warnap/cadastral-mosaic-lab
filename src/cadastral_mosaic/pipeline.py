@@ -6,7 +6,9 @@ from the layout file attached), the seams mended and checked against
 the layout's sections.
 """
 
+import multiprocessing
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,7 +28,8 @@ from cadastral_mosaic.fragment import (
     median_frame_width,
 )
 from cadastral_mosaic.frame.batch import detect_files
-from cadastral_mosaic.frame.detection import FrameSummary
+from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
+from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.layout.files import Layout
 from cadastral_mosaic.layout.grid import ConnectionGrid, SeamCheck, Verdict
 from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
@@ -34,6 +37,32 @@ from cadastral_mosaic.paper import Levelling
 from cadastral_mosaic.workdir import number
 
 Box = tuple[float, float, float, float]  # left, top, right, bottom
+
+
+def straighten_file(
+    path: str,
+    frame: np.ndarray,
+    edges: dict[Side, np.ndarray] | None,
+    paper: np.ndarray,
+    status: FrameStatus,
+    scale: float,
+    config: Config,
+    tick_period: float | None,
+) -> MapFragment:
+    """Straighten the map sheet of one scan file (for a worker process)."""
+    with Image.open(path) as opened:
+        scan = np.asarray(opened.convert("RGB"))
+    return MapFragment.from_scan(
+        number(Path(path)),
+        scan,
+        frame,
+        edges,
+        paper,
+        status,
+        scale,
+        config,
+        tick_period,
+    )
 
 
 @dataclass(frozen=True)
@@ -135,24 +164,27 @@ class ArchivePipeline:
         run.scale = self.config.fragment.sheet_width / median_frame_width(
             frames, self.config
         )
-        run.fragments = []
-        for path, summary, frame in maps:
-            assert summary.paper is not None
-            with Image.open(path) as opened:
-                scan = np.asarray(opened.convert("RGB"))
-            run.fragments.append(
-                MapFragment.from_scan(
-                    number(path),
-                    scan,
-                    frame,
-                    summary.edges,
-                    summary.paper,
-                    summary.status,
-                    run.scale,
-                    self.config,
-                    summary.tick_period,
+        # In parallel processes (``runtime.workers``), as frame detection.
+        context = multiprocessing.get_context("spawn")
+        workers = self.config.runtime.workers
+        with ProcessPoolExecutor(workers, mp_context=context) as pool:
+            futures = []
+            for path, summary, frame in maps:
+                assert summary.paper is not None
+                futures.append(
+                    pool.submit(
+                        straighten_file,
+                        str(path),
+                        frame,
+                        summary.edges,
+                        summary.paper,
+                        summary.status,
+                        run.scale,
+                        self.config,
+                        summary.tick_period,
+                    )
                 )
-            )
+            run.fragments = [future.result() for future in futures]
         run.fragments, run.scales = ScaleMatcher(self.config).match(
             run.fragments
         )

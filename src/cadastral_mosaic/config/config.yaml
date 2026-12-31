@@ -208,6 +208,8 @@ export:
   contact: 0.01  # fragments this close (share of sheet_width) meet in a seam
   sharpen_radius: 1.5  # unsharp mask radius (px) ...
   sharpen_amount: 2.0  # ... and amount (strong: a very sharp map)
+  png_compression: 1  # zlib level of the PNG (0-9): 1 saves fast, a
+  # larger file; the pixels are the same at any level
 
 paper:
   near: 40  # paper: all channels within this of the paper around it
