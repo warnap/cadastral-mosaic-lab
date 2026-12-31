@@ -492,13 +492,10 @@ class MapExporter:
         inside = enlarged(area.inside)
         band = enlarged(ndimage.binary_dilation(area.erase, iterations=2))
         red = self._red_in(canvas, owner, papers, band)
-        open_band = band & ~red
-        for _ in range(round(4 * factor) + 2):  # the band's inner part
-            grown = ndimage.binary_dilation(inside) & open_band
-            if not (grown & ~inside).any():
-                break
-            inside |= grown
-        return inside
+        # Grown into the band's inner part, up to the red line.
+        return ndimage.binary_dilation(
+            inside, mask=band & ~red, iterations=round(4 * factor) + 2
+        )
 
     def _red_in(
         self,

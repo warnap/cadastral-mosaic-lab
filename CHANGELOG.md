@@ -48,6 +48,11 @@
 - Long functions split into short ones; ruff now caps their size and
   complexity (statements, branches, locals, parameters). Results are
   identical: benchmark, exported map, figures and samples.
+- Standard operations left to the libraries: filters over all colour
+  channels at once (`axes`), the cut on the boundary grown by a masked
+  dilation, block means (`downscale_local_mean`), small strokes
+  dropped by `remove_small_objects` and the boundary's red pieces
+  measured by `regionprops`; results unchanged.
 - Sheets are straightened in parallel processes (`runtime.workers`), as
   frames are detected, and the exported PNG is compressed fast
   (`export.png_compression`): on Bartne straightening takes 22 s instead

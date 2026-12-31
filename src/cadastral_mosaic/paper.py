@@ -29,6 +29,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 from skimage.color import rgb2lab
+from skimage.transform import downscale_local_mean
 
 from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config.models import Config
@@ -185,20 +186,13 @@ class PaperLeveller:
         """
         step = self.settings.reduce
         height, width = (size // step * step for size in mask.shape)
-        blocks = (height // step, step, width // step, step)
         paper = mask[:height, :width].astype(np.float32)
         weighted = rgb[:height, :width] * paper[..., None]
-        cover = paper.reshape(blocks).mean(axis=(1, 3))
-        totals = weighted.reshape(*blocks, 3).mean(axis=(1, 3))
+        cover = downscale_local_mean(paper, (step, step))
+        totals = downscale_local_mean(weighted, (step, step, 1))
         sigma = self.settings.smooth * min(cover.shape)
         cover = ndimage.gaussian_filter(cover, sigma)
-        sums = np.stack(
-            [
-                ndimage.gaussian_filter(totals[..., channel], sigma)
-                for channel in range(3)
-            ],
-            axis=-1,
-        )
+        sums = ndimage.gaussian_filter(totals, sigma, axes=(0, 1))
         local = sums / np.maximum(cover, 1e-6)[..., None]
         share = np.clip(cover / self.settings.min_cover, 0, 1)[..., None]
         return (share * local + (1 - share) * colour).astype(np.float32)

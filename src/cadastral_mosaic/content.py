@@ -11,7 +11,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 from skimage.draw import line as draw_line
-from skimage.morphology import skeletonize
+from skimage.measure import regionprops
+from skimage.morphology import remove_small_objects, skeletonize
 
 from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config.models import Config
@@ -182,10 +183,9 @@ class MapContent:
         out) cover ``density`` of a square ``around`` wide.
         """
         settings = self.settings
-        labels, _ = ndimage.label(inked, structure=np.ones((3, 3)))
-        sizes = np.bincount(labels.ravel())
-        sizes[0] = 0
-        strokes = (sizes >= settings.stroke)[labels]
+        strokes = remove_small_objects(
+            inked, max_size=settings.stroke - 1, connectivity=2
+        )
         bold = ndimage.binary_dilation(
             ndimage.binary_opening(strokes, iterations=1), iterations=2
         )
@@ -286,17 +286,13 @@ class MapContent:
             self.colours.red(balanced) & covered, iterations=2
         )
         labels, count = ndimage.label(red, structure=np.ones((3, 3)))
-        sizes = np.bincount(labels.ravel())
         keep = np.zeros(count + 1, dtype=bool)
-        for index, box in enumerate(ndimage.find_objects(labels), start=1):
-            if box is None:
-                continue
-            height = box[0].stop - box[0].start
-            width = box[1].stop - box[1].start
-            long = max(height, width) >= self.pixels(boundary.length)
-            keep[index] = (
-                long and sizes[index] / (height * width) <= boundary.fill
+        for region in regionprops(labels):
+            top, left, bottom, right = region.bbox
+            long = max(bottom - top, right - left) >= self.pixels(
+                boundary.length
             )
+            keep[region.label] = long and region.extent <= boundary.fill
         return ndimage.binary_closing(
             keep[labels], iterations=self.pixels(boundary.join)
         )
