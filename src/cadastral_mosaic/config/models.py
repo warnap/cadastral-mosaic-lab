@@ -116,6 +116,7 @@ class InkCheckConfig(Section):
     outer_from: int
     outer_step: int
     outer_rounds: int
+    outer_ink: float
     missing_reach: float
 
 

@@ -77,6 +77,8 @@ ink_check:
   outer_from: 4  # parallel lines from this many bands beyond a side ...
   outer_step: 8  # ... checked every this many px along it
   outer_rounds: 4  # a side moves out to such a line at most this often
+  outer_ink: 0.9  # ... inked at least this share as well as the side it
+  # replaces (not line ends overshooting the frame)
   missing_reach: 0.25  # a missing side is looked for this far in (share of
   # the frame's width across)
 

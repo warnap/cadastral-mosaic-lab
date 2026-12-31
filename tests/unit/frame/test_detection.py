@@ -67,6 +67,7 @@ def synthetic_scan(
     dashed_top: bool = False,
     bow: float = 0.0,
     tick_period: float = 0.0,
+    overshoot: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Black scanner background, paper, a drawn frame with a green field.
 
@@ -135,6 +136,12 @@ def synthetic_scan(
                 base = start + along * step
                 tip = base + 12 * outwards
                 draw.line([tuple(base), tuple(tip)], fill=INK, width=2)
+    if overshoot:  # parcel lines drawn a little beyond the left side
+        beyond = frame_x - overshoot
+        for row in np.arange(frame_y + 20, height - frame_y - 20, 9.0):
+            draw.line([(beyond, row), (frame_x + 30, row - 60)], fill=INK)
+        for row in (frame_y, height - frame_y):  # top, bottom run on past
+            draw.line([(beyond - 4, row), (frame_x, row)], fill=INK, width=3)
     if lettering:  # short words just outside the top of the frame
         for word_index in range(6):
             left = frame_x + 60 + word_index * (width - 2 * frame_x) / 7
@@ -315,3 +322,14 @@ def test_the_scale_bar_period_is_measured_on_every_side() -> None:
 def test_a_frame_without_a_scale_bar_has_no_period() -> None:
     image, _ = synthetic_scan()
     assert detect(image).tick_period is None
+
+
+def test_parcel_lines_ending_beyond_a_side_do_not_move_it() -> None:
+    image, frame = synthetic_scan(overshoot=30)
+    ink_check = DEFAULT.ink_check.model_copy(update={"outer_ink": 0.0})
+    before = DEFAULT.model_copy(update={"ink_check": ink_check})
+    # Without comparing the ink, their ragged ends were taken for the frame.
+    assert Side.LEFT in FrameDetector(before).detect(image).moved
+    result = detect(image)
+    assert Side.LEFT not in result.moved
+    assert corner_error(result, frame) < 6

@@ -191,11 +191,14 @@ class InkVerifier:
 
         A parallel inked line beyond a side (outer_line) becomes the side
         when, fitted again on the scan, it is inked along ``min_side_ink``
-        of its length and both neighbouring sides run on to it (an inner
-        line was taken for the frame). A rule under the frame (signatures)
-        is not met by the sides and stays out. One side moves per round,
-        then all are looked at again (``outer_rounds`` at most). Return the
-        sides moved and by how far (px).
+        of its length and at least ``outer_ink`` as well as the side it
+        replaces, and both neighbouring sides run on to it (an inner line
+        was taken for the frame). Parcel lines drawn a little beyond the
+        frame end on a ragged, poorly inked line: the frame stays. A rule
+        under the frame (signatures) is not met by the sides and stays
+        out. One side moves per round, then all are looked at again
+        (``outer_rounds`` at most). Return the sides moved and by how far
+        (px).
         """
         band, corner_band = self._bands(ink)
         enough = self.config.min_side_ink
@@ -233,6 +236,9 @@ class InkVerifier:
                 side_ink = self.inks.inked_along(
                     ink, new[first], new[second], band
                 )
+                current = self.inks.inked_along(
+                    ink, frame[first], frame[second], band
+                )
                 reached = all(
                     self.inks.inked_along(
                         ink, frame[corner], new[corner], corner_band
@@ -240,7 +246,10 @@ class InkVerifier:
                     >= enough
                     for corner in (first, second)
                 )
-                if side_ink.mean() >= enough and reached:
+                inked_enough = side_ink.mean() >= max(
+                    enough, self.config.outer_ink * current.mean()
+                )
+                if inked_enough and reached:
                     lines.update(trial)
                     moved[side] = moved.get(side, 0.0) + distance
                     break
