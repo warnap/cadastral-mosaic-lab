@@ -45,6 +45,10 @@
   parsed from layout files, which are unchanged.
 - `pipeline.ArchivePipeline` runs the stages for one archive; the archive
   notebook and the benchmark use it.
+- Notebook 04 shows the way from the scans to the mosaic: the frame on
+  every scan, the sheets joined, the village boundary. The list of seams
+  and the export moved to notebook 05; the per-scan editing stages,
+  shown on samples in notebooks 01-02, were dropped.
 - `validate_mosaics` became `benchmark`: it scores every archive against
   its layout file (neighbour pairs joined, wrong seams, sheets placed)
   and writes every frame and seam to JSON for comparing runs.

@@ -21,14 +21,14 @@ how the sheets fit together.
 | Line and frame detection | Hough segments are grouped into lines per side, the frame lines are refitted on the full-resolution scan (RANSAC-like), followed along the paper's bow and verified against the ink. | [02_line_detection](examples/02_line_detection.ipynb) |
 | Fragment matching | Straightened sheets are compared edge to edge: windowed correlation of ink profiles, and lines crossing both edges matched in position and direction, scored against chance. A short fragment slides along an edge to where it belongs. | [03_fragment_matching](examples/03_fragment_matching.ipynb) |
 | Connection grid | A beam search lays the sheets out on the grid of survey sections; strips are added where their crossings match well beyond chance; connections can also be declared by hand. Seams are mended by bending the sheets near their edges. | [04_archive_pipeline](examples/04_archive_pipeline.ipynb) |
-| Map content and export | The map is separated from blank paper and notes, the village boundary (a red line) is closed and the map is cut on it, then exported at the scans' resolution. | [04_archive_pipeline](examples/04_archive_pipeline.ipynb) |
-| The finished map | The exported map of a village as a whole, then every place where two sheets were joined at full resolution, with each seam's data (what placed it, score, matched crossings, residual after mending, the layout's verdict). | [05_finished_map](examples/05_finished_map.ipynb) |
+| Map content | The map is separated from blank paper and notes, and the village boundary (a red line) is closed for the map to be cut on it. | [04_archive_pipeline](examples/04_archive_pipeline.ipynb) |
+| The finished map | The map exported at the scans' resolution, as a whole, then every place where two sheets were joined at full resolution, with each seam's data (what placed it, score, matched crossings, residual after mending, the layout's verdict). | [05_finished_map](examples/05_finished_map.ipynb) |
 | Georeference | The finished map placed on the ground: an affine transform fitted to pairs of points read on the map and on GUGiK's orthophoto (Geoportal WMS, EPSG:2180), checked by residuals and an overlay, saved as a world file for QGIS. | [06_georeference](examples/06_georeference.ipynb) |
 
 Notebooks 01–03 run on small samples in `examples/data`; notebook 04 runs
-the whole pipeline on an archive of scans kept locally (see below);
-notebook 05 shows the map it saves and notebook 06 places it on the
-ground.
+the pipeline on an archive of scans kept locally (see below) up to the
+mosaic; notebook 05 saves the finished map and shows its seams, and
+notebook 06 places it on the ground.
 [docs/architecture.md](docs/architecture.md) describes the modules and
 how data flows between them.
 
