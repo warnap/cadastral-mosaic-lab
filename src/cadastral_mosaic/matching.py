@@ -344,7 +344,7 @@ class EdgeMatcher:
 
         def window(squared: bool) -> np.ndarray:
             terms = values * values if squared else values
-            sums = np.concatenate([[0.0], np.cumsum(terms)])
+            sums = np.cumulative_sum(terms, include_initial=True)
             return (sums[at + size] - sums[at]) / size
 
         mean = window(squared=False)
@@ -366,9 +366,7 @@ class EdgeMatcher:
             count - shifts
         ]
         product = first[None, :] * moved  # zero where second is not
-        sums = np.concatenate(
-            [np.zeros((shifts.size, 1)), np.cumsum(product, axis=1)], axis=1
-        )
+        sums = np.cumulative_sum(product, axis=1, include_initial=True)
         rows = np.arange(shifts.size)[:, None]
         return (sums[rows, starts + size] - sums[rows, starts]) / size
 

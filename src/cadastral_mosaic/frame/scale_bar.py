@@ -15,6 +15,23 @@ from cadastral_mosaic.geometry import SIDES, Side, across_line, outward_normal
 from cadastral_mosaic.ink.extraction import InkExtractor
 
 
+def largest_agreeing(periods: list[float], agree: float) -> list[float]:
+    """Return the largest group of periods within ``agree`` of one of them.
+
+    The first such group wins a tie; empty when there are no periods.
+    """
+    best: list[float] = []
+    for candidate in periods:
+        members = [
+            period
+            for period in periods
+            if abs(period / candidate - 1) <= agree
+        ]
+        if len(members) > len(best):
+            best = members
+    return best
+
+
 @dataclass(frozen=True)
 class TickPeriod:
     """The scale bar along one frame side: its period and how clear."""
@@ -115,13 +132,5 @@ class ScaleBar:
             if tick.period is not None
             and tick.strength >= self.config.strength
         ]
-        best: list[float] = []
-        for candidate in strong:
-            members = [
-                period
-                for period in strong
-                if abs(period / candidate - 1) <= self.config.agree
-            ]
-            if len(members) > len(best):
-                best = members
+        best = largest_agreeing(strong, self.config.agree)
         return float(np.median(best)) if len(best) >= 2 else None

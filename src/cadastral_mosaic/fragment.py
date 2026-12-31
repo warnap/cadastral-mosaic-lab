@@ -28,6 +28,7 @@ from cadastral_mosaic.colour import ColourClassifier
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.detection import FrameStatus, FrameSummary
+from cadastral_mosaic.frame.scale_bar import largest_agreeing
 from cadastral_mosaic.geometry import Side, view_from_side
 from cadastral_mosaic.ink.extraction import InkExtractor
 from cadastral_mosaic.warping import coons_grid, sample_image
@@ -257,8 +258,10 @@ class MapFragment:
         cover = ndimage.maximum_filter1d(
             inked, settings.inner_band, axis=0
         ).mean(axis=1)
-        colour_sum = np.concatenate([[0], np.cumsum(colour.mean(axis=1))])
-        ink_sum = np.concatenate([[0], np.cumsum(inked.mean(axis=1))])
+        colour_sum = np.cumulative_sum(
+            colour.mean(axis=1), include_initial=True
+        )
+        ink_sum = np.cumulative_sum(inked.mean(axis=1), include_initial=True)
         start = round(self.config.scan.edge * depth)  # next to the frame
         deepest = round(settings.inner_to * depth)
         shallowest = round(settings.inner_from * depth)
@@ -373,15 +376,13 @@ class MapFragment:
         Each with where it touches the outer row and how far along it
         moves per row inwards (its drift).
         """
-        outer = set(np.unique(labels[0])) - {0}
-        inner = set(np.unique(labels[-1])) - {0}
-        depth = labels.shape[0] - 1
-        found = []
-        for label in outer & inner:
-            at_frame = float(np.flatnonzero(labels[0] == label).mean())
-            inside = float(np.flatnonzero(labels[-1] == label).mean())
-            found.append((at_frame, (inside - at_frame) / depth))
-        return found
+        through = np.intersect1d(labels[0], labels[-1])
+        through = through[through > 0]
+        positions = np.arange(labels.shape[1])
+        at_frame = ndimage.mean(positions, labels[0], through)
+        inside = ndimage.mean(positions, labels[-1], through)
+        drift = (inside - at_frame) / (labels.shape[0] - 1)
+        return list(zip(at_frame.tolist(), drift.tolist(), strict=True))
 
 
 def median_frame_width(
@@ -474,13 +475,5 @@ class ScaleMatcher:
 
     def winning_period(self, periods: list[float]) -> float | None:
         """Return the median of the largest group of agreeing periods."""
-        best: list[float] = []
-        for candidate in periods:
-            members = [
-                period
-                for period in periods
-                if abs(period / candidate - 1) <= self.agree
-            ]
-            if len(members) > len(best):
-                best = members
+        best = largest_agreeing(periods, self.agree)
         return float(np.median(best)) if best else None

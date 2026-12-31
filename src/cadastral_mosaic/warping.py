@@ -96,7 +96,8 @@ def sample_image(image: np.ndarray, grid: np.ndarray) -> np.ndarray:
     """
     scale = 1 / 255 if image.dtype == np.uint8 else 1.0
     sampled = map_channels(image, grid, output=np.float32)
-    return (sampled * scale).astype(np.float32)
+    sampled *= scale
+    return sampled
 
 
 def bend_image(
@@ -131,7 +132,7 @@ def bend_image(
             across += (shift * factor + tilt * columns) * weight
     grid = np.stack([rows - down, columns - across])
     bent = map_channels(image, grid, mode="nearest")
-    return bent.astype(image.dtype)
+    return bent.astype(image.dtype, copy=False)
 
 
 def rectify(image: np.ndarray, corners: np.ndarray) -> np.ndarray | None:

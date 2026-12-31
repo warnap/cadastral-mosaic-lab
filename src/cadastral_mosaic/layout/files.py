@@ -9,6 +9,7 @@ section) or an explicit ``cell``. Flaps are listed apart: the sheet
 turns clockwise that set one scanned sideways upright.
 """
 
+import itertools
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -113,16 +114,15 @@ class Layout:
         cells = self.cells()
         scans = sorted(entry["scan"] for entry in self.sheets)
         pairs = set()
-        for index, first in enumerate(scans):
-            for second in scans[index + 1 :]:
-                (first_column, first_row) = cells[first]
-                (second_column, second_row) = cells[second]
-                across = abs(first_column - second_column)
-                down = abs(first_row - second_row)
-                side_by_side = abs(across - 1) <= 0.25 and down < 0.75
-                stacked = abs(down - 1) <= 0.25 and across < 0.75
-                if side_by_side or stacked:
-                    pairs.add(frozenset((first, second)))
+        for first, second in itertools.combinations(scans, 2):
+            (first_column, first_row) = cells[first]
+            (second_column, second_row) = cells[second]
+            across = abs(first_column - second_column)
+            down = abs(first_row - second_row)
+            side_by_side = abs(across - 1) <= 0.25 and down < 0.75
+            stacked = abs(down - 1) <= 0.25 and across < 0.75
+            if side_by_side or stacked:
+                pairs.add(frozenset((first, second)))
         return pairs
 
     def cells(self) -> dict[int, tuple[float, float]]:

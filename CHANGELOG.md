@@ -55,6 +55,10 @@
   measured by `regionprops`; results unchanged.
 - One bilinear sampler, `warping.map_channels`, serves straightening,
   bending and georeferencing; results unchanged.
+- Prefix sums by `np.cumulative_sum`, pieces' mean positions by
+  `ndimage.mean`, sheet pairs by `itertools.combinations`; both tick
+  period votes share `largest_agreeing`; fewer copies of sampled
+  images. Results unchanged.
 - Sheets are straightened in parallel processes (`runtime.workers`), as
   frames are detected, and the exported PNG is compressed fast
   (`export.png_compression`): on Bartne straightening takes 22 s instead
