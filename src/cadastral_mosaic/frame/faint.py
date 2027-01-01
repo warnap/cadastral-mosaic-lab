@@ -45,32 +45,47 @@ class FaintFrameFinder:
     def find(
         self, darkness: np.ndarray, ink: np.ndarray, bounds: Bounds
     ) -> np.ndarray | None:
-        """Return the frame's corners (scan px), or None if none holds."""
-        shortlist = {
-            side: self._shortlist(darkness, ink, bounds, side)
-            for side in (Side.LEFT, Side.RIGHT, Side.TOP, Side.BOTTOM)
-        }
+        """Return the frame's corners (scan px), or None if none holds.
+
+        Frames of the wrong proportions are left out before their ticks
+        are measured.
+        """
+        apart = self.settings.apart * min(darkness.shape)
+        shortlist: dict[Side, list[Line]] = {}
+        for sides, values in (
+            ((Side.LEFT, Side.RIGHT), darkness),
+            ((Side.TOP, Side.BOTTOM), darkness.T),
+        ):
+            across = (
+                bounds
+                if sides[0] == Side.LEFT
+                else (bounds[1], bounds[0], bounds[3], bounds[2])
+            )
+            profiles = self._profiles(
+                self._contrast(values), across[1], across[3]
+            )
+            for side in sides:
+                found = self._candidates(profiles, across, side, apart)
+                shortlist[side] = self._shortlist(found, ink, bounds, side)
         best: tuple[float, np.ndarray] | None = None
         for lines in itertools.product(*shortlist.values()):
             frame = corners_of(dict(zip(shortlist, lines, strict=True)))
-            score = None if frame is None else self._score(ink, frame)
+            if frame is None or not self._proportioned(frame):
+                continue
+            score = self._score(ink, frame)
             if score is not None and (best is None or score > best[0]):
-                assert frame is not None
                 best = (score, frame)
         return None if best is None else best[1]
 
     def _shortlist(
         self,
-        darkness: np.ndarray,
+        found: list[Candidate],
         ink: np.ndarray,
         bounds: Bounds,
         side: Side,
     ) -> list[Line]:
         """Return a side's candidate lines with the clearest ticks."""
-        lines = [
-            self._line(candidate, side, bounds)
-            for candidate in self._candidates(darkness, bounds, side)
-        ]
+        lines = [self._line(candidate, side, bounds) for candidate in found]
         strengths = [
             self._strength(ink, self._provisional(line, side, bounds), side)
             for line in lines
@@ -79,23 +94,23 @@ class FaintFrameFinder:
         return [lines[index] for index in order]
 
     def _candidates(
-        self, darkness: np.ndarray, bounds: Bounds, side: Side
+        self,
+        profiles: list[tuple[float, np.ndarray]],
+        across: Bounds,
+        side: Side,
+        apart: float,
     ) -> list[Candidate]:
         """Return the most prominent faint lines near one end of the sheet.
 
-        Plumb lines are looked for down the rows, level ones across them
-        (on the image turned over its diagonal).
+        ``profiles`` sum the contrast along the lines (plumb lines down
+        the rows, level ones on the image turned over its diagonal);
+        ``across`` are the sheet's bounds in the same turn.
         """
-        settings = self.settings
-        plumb = not side.is_horizontal
-        local = self._contrast(darkness if plumb else darkness.T)
-        start, top, stop, bottom = (
-            bounds if plumb else (bounds[1], bounds[0], bounds[3], bounds[2])
-        )
-        reach = settings.zone * (stop - start)
+        start, _, stop, _ = across
+        reach = self.settings.zone * (stop - start)
         zone = (stop - reach, stop) if side.is_far else (start, start + reach)
         found = []
-        for turn, profile in self._profiles(local, top, bottom):
+        for turn, profile in profiles:
             peaks, properties = signal.find_peaks(profile, prominence=0)
             inside = (peaks >= zone[0]) & (peaks < zone[1])
             found += [
@@ -106,7 +121,7 @@ class FaintFrameFinder:
                     strict=True,
                 )
             ]
-        return self._apart(found, settings.apart * min(darkness.shape))
+        return self._apart(found, apart)
 
     def _contrast(self, values: np.ndarray) -> np.ndarray:
         """Return the darkness above its mean across plumb lines, capped."""
@@ -201,11 +216,38 @@ class FaintFrameFinder:
         others = {other for other in Side if other != side}
         return self.scale_bar.periods(ink, frame, others)[side].strength
 
-    def _score(self, ink: np.ndarray, frame: np.ndarray) -> float | None:
-        """Return a frame's mean tick strength, None if it does not hold.
+    def _lengths(self, frame: np.ndarray) -> np.ndarray:
+        """Return the lengths of the top, right, bottom and left sides."""
+        return np.linalg.norm(np.roll(frame, -1, axis=0) - frame, axis=1)
 
-        At least ``min_sides`` sides carry ticks of one period, and the
-        frame is ``section`` ticks across and down within ``tolerance``.
+    def _proportioned(self, frame: np.ndarray) -> bool:
+        """Whether a frame has a section's proportions and right angles.
+
+        Every level side to every plumb one within ``tolerance`` ticks of
+        a section's; every corner within ``square`` degrees of a right
+        angle (a frame was ruled square: lines turned to make up for a
+        wrong side do not meet square).
+        """
+        wanted_across, wanted_down = self.settings.section
+        top, right, bottom, left = self._lengths(frame)
+        ratios = np.array([top, bottom])[:, None] / np.array([right, left])
+        slack = self.settings.tolerance / wanted_down
+        if np.abs(ratios / (wanted_across / wanted_down) - 1).max() > slack:
+            return False
+        sides = np.roll(frame, -1, axis=0) - frame
+        units = sides / np.linalg.norm(sides, axis=1)[:, None]
+        cosines = np.abs(np.sum(units * np.roll(units, 1, axis=0), axis=1))
+        return bool(
+            np.degrees(np.arcsin(cosines.max())) <= self.settings.square
+        )
+
+    def _score(self, ink: np.ndarray, frame: np.ndarray) -> float | None:
+        """Return how well a frame holds, None if it does not.
+
+        At least ``min_sides`` sides carry ticks of one period, and each
+        side is ``section`` ticks long (across or down) within
+        ``tolerance``; the mean tick strength counts less the further
+        the sides are off.
         """
         settings = self.settings
         ticks = self.scale_bar.periods(ink, frame, set())
@@ -218,13 +260,12 @@ class FaintFrameFinder:
         agreeing = largest_agreeing(strong, self.scale_bar.config.agree)
         if len(agreeing) < settings.min_sides:
             return None
-        period = float(np.median(agreeing))
-        across = np.linalg.norm(frame[[1, 2]] - frame[[0, 3]], axis=1).mean()
-        down = np.linalg.norm(frame[[3, 2]] - frame[[0, 1]], axis=1).mean()
         wanted_across, wanted_down = settings.section
-        if (
-            abs(across / period - wanted_across) > settings.tolerance
-            or abs(down / period - wanted_down) > settings.tolerance
-        ):
+        wanted = np.array([wanted_across, wanted_down] * 2)
+        off = np.abs(
+            self._lengths(frame) / float(np.median(agreeing)) - wanted
+        )
+        if off.max() > settings.tolerance:
             return None
-        return float(np.mean([tick.strength for tick in ticks.values()]))
+        strength = float(np.mean([tick.strength for tick in ticks.values()]))
+        return strength * (1 - off.mean() / settings.tolerance)

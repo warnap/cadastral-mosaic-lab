@@ -161,6 +161,7 @@ class FaintConfig(Section):
     min_sides: int
     section: list[int]
     tolerance: float
+    square: float
 
 
 class FragmentConfig(Section):

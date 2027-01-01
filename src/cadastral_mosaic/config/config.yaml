@@ -122,7 +122,8 @@ faint:
   shortlist: 3  # ... and the best of them by their ticks tried together
   min_sides: 3  # a frame: this many sides with ticks of one period ...
   section: [25, 20]  # ... holding a whole section: ticks across and down
-  tolerance: 1.0  # ... within this many ticks
+  tolerance: 0.5  # ... each side within this many ticks
+  square: 0.5  # ... and its corners within this many degrees of square
 
 fragment:
   sheet_width: 1500  # px of a full sheet's frame width when straightened

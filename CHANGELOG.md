@@ -124,7 +124,9 @@
 - A frame of faint dotted lines, where no line is found, is looked for
   by the local contrast summed along the sheet (slightly turned lines
   too) and taken when the ticks of three sides or more agree and it
-  holds a whole section (`faint`, module `frame.faint`). Małastów I now
+  holds a whole section, each side within half a tick of it and every
+  corner square within `faint.square` (`faint`, module `frame.faint`;
+  the contrast is summed once per direction). Małastów I now
   has its frame (4 px from the one measured by eye) and all 23 reference
   frames are detected; covers still have none. Małastów I is placed,
   but on a weak fit half a section off (its map is off its frame, as on
