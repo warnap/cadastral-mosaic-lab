@@ -252,8 +252,6 @@ class BoundaryConfig(Section):
     fill: float
     join: float
     gap: float
-    edge: float
-    around: float
     width: float
     agree: float
 

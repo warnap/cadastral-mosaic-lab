@@ -197,8 +197,6 @@ boundary:
   fill: 0.3  # ... filling at most this share of its box (a line)
   join: 0.004  # pieces this close (misaligned at seams) join
   gap: 0.2  # ends of pieces this far apart are bridged by a line
-  edge: 0.85  # ... ends at the map's edge: less map than this around them
-  around: 0.04  # ... in a square this wide
   width: 0.012  # red within this of the outside is the boundary
   agree: 0.3  # closed: the inside is the map's area within this share
 

@@ -121,6 +121,17 @@
 
 ### Fixed
 
+- The village boundary closes on five of the seven archives instead of
+  one (Bartne; now also Pętna, Przegonina, Pstrążne, Wapienne), so
+  their maps are cut on the red line instead of the map's edge: no more
+  holes inside the village, title blocks and strips of paper beyond the
+  line. It leaked where the red line stopped just short of the mosaic's
+  edge (the rim is now `boundary.join` wide), where it broke inside the
+  map (every end of its pieces is bridged now; `boundary.edge` and
+  `boundary.around` are gone) and where two pieces stood a little apart
+  at a seam (ends of different pieces pair however close; only the
+  spurs of one piece do not). Małastów (a misplaced sheet) and
+  Dragaszów (half its sheets) still do not close.
 - Unpacking an archive uses a fresh temporary folder, so archives such
   as `abc.1` and `abc.2` no longer share one and a folder named
   `abc.partial` is no longer deleted.
