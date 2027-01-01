@@ -121,6 +121,14 @@
 
 ### Fixed
 
+- Frame detection takes the paper colour from the brighter share of
+  the pixels that can be paper, as the paper levelling did
+  (`scan.brighter`, moved from `paper`): woods covering most of a sheet
+  no longer pass for its paper (Dragaszów IV now has a frame and is
+  placed). A side moves out to an outer line when the inked neighbouring
+  sides reach it; a missing one (a strip's torn edge) no longer refuses
+  the move. Benchmark: 49/53 sheets placed (48 before), 35 frames ok
+  (30), worst corner error 548 px (587); neighbour pairs stay 42/54.
 - The village boundary closes on five of the seven archives instead of
   one (Bartne; now also Pętna, Przegonina, Pstrążne, Wapienne), so
   their maps are cut on the red line instead of the map's edge: no more

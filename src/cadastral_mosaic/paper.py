@@ -106,7 +106,7 @@ class PaperLeveller:
         """
         rgb, scale = self.preparer.work_copy(scan)
         inside = self._inside(rgb, scale, frame)
-        paper = self.paper_colour(rgb, inside)
+        paper = self.preparer.paper_colour(rgb, inside)
         mask = self.mask(rgb, self.preparer.inner(inside), paper)
         colour = (paper / 255).astype(np.float32)
         local = self.local(rgb.astype(np.float32) / 255, mask, colour)
@@ -117,7 +117,8 @@ class PaperLeveller:
     ) -> np.ndarray:
         """Return the paper colour of a scan (RGB bytes) as 0-1."""
         rgb, scale = self.preparer.work_copy(scan)
-        return self.paper_colour(rgb, self._inside(rgb, scale, frame)) / 255
+        inside = self._inside(rgb, scale, frame)
+        return self.preparer.paper_colour(rgb, inside) / 255
 
     def _inside(
         self, rgb: np.ndarray, scale: float, frame: np.ndarray | None
@@ -128,29 +129,6 @@ class PaperLeveller:
             return sheet
         corners = np.asarray(frame, dtype=float) * scale
         return sheet & polygon_mask(corners, sheet.shape)
-
-    def paper_colour(self, rgb: np.ndarray, sheet: np.ndarray) -> np.ndarray:
-        """Return the most frequent colour of the paper (RGB, 0-255).
-
-        Among pixels that can be paper: yellowed paper and its stains are
-        no greener than red and no bluer than green (a green field may
-        cover more of the sheet than the paper does), and paper is the
-        brightest of them (the ``brighter`` share: not grey-brown woods).
-        """
-        channels = rgb.astype(np.int32)
-        red, green, blue = (channels[..., channel] for channel in range(3))
-        paper_like = sheet & (blue <= green) & (green <= red + 2)
-        if paper_like.any():
-            lightness = channels.sum(axis=2)
-            share = 100 * (1 - self.settings.brighter)
-            darkest = np.percentile(lightness[paper_like], share)
-            brightest = paper_like & (lightness > darkest)
-            if brightest.any():  # else the paper itself is the brightest
-                paper_like = brightest
-        try:
-            return self.preparer.paper_colour(rgb, paper_like)
-        except ValueError:  # nothing paper-like: the whole sheet
-            return self.preparer.paper_colour(rgb, sheet)
 
     def mask(
         self, rgb: np.ndarray, inner: np.ndarray, paper: np.ndarray

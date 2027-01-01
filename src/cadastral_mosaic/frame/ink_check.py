@@ -285,19 +285,34 @@ class InkVerifier:
     def _holds(
         self, ink: np.ndarray, frame: np.ndarray, new: np.ndarray, side: Side
     ) -> bool:
-        """Whether a side moved out is inked and its neighbours reach it."""
+        """Whether a side moved out is inked and its neighbours reach it.
+
+        Only inked neighbours count, at least one: a missing side (a
+        strip's torn edge) can neither confirm nor refuse the move.
+        """
         band, corner_band = self._bands(ink)
         enough = self.config.min_side_ink
         first, second = side.corners
-        inked = self.inks.inked_along(ink, new[first], new[second], band)
-        reached = all(
-            self.inks.inked_along(
+        if (
+            self.inks.inked_along(ink, new[first], new[second], band).mean()
+            < enough
+        ):
+            return False
+        vouching = 0
+        for corner in (first, second):
+            neighbour = next(
+                other for other in CORNERS[corner].sides if other != side
+            )
+            start, stop = (frame[index] for index in neighbour.corners)
+            if self.inks.inked_along(ink, start, stop, band).mean() < enough:
+                continue
+            reach = self.inks.inked_along(
                 ink, frame[corner], new[corner], corner_band
-            ).mean()
-            >= enough
-            for corner in (first, second)
-        )
-        return bool(inked.mean() >= enough and reached)
+            )
+            if reach.mean() < enough:
+                return False
+            vouching += 1
+        return vouching > 0
 
     def verify_with_ink(
         self, layer: InkLayer, frame: np.ndarray, along_edge: set[Side]

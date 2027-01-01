@@ -38,6 +38,7 @@ class ScanConfig(Section):
     background_opening: int
     white_page_paper: float
     histogram_levels: int
+    brighter: float
     nearly_black: int
     white_fill: int
     white_spread: int
@@ -272,7 +273,6 @@ class PaperConfig(Section):
     near: PositiveInt
     smooth: float
     reduce: PositiveInt
-    brighter: float
     min_cover: float
     max_gain: float
     seam_near: int

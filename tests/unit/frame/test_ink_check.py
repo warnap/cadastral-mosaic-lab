@@ -41,3 +41,32 @@ def test_a_long_gap_is_named_even_when_the_side_is_mostly_inked() -> None:
     result = check(corners, frame_ink(corners, gap=(0.4, 0.7)))
     assert result.sides[Side.TOP].support > 0.6
     assert result.problems == ["side top gap 30% of its length"]
+
+
+def strip_ink(top: bool, bottom: bool) -> np.ndarray:
+    """Return ink of a strip: an outer and an inner left line, a right one."""
+    ink = np.zeros((SIZE, SIZE), dtype=np.float32)
+    ink[800:1100, 300] = 1  # the outer left line: the frame
+    ink[800:1100, 800] = 1  # an inner line taken for the left side
+    ink[800:1100, 1700] = 1  # the right side
+    if top:
+        ink[800, 300:1701] = 1
+    if bottom:
+        ink[1100, 300:1701] = 1
+    return ink
+
+
+def test_a_missing_neighbour_does_not_keep_a_side_off_its_outer_line() -> None:
+    inner = np.array(
+        [(800, 800), (1700, 800), (1700, 1100), (800, 1100)], float
+    )
+    outer = np.array(
+        [(300, 800), (1700, 800), (1700, 1100), (300, 1100)], float
+    )
+    verifier = InkVerifier()
+    # The top (a strip's torn edge) is missing: the bottom alone vouches.
+    assert verifier._holds(strip_ink(False, True), inner, outer, Side.LEFT)
+    # With neither neighbour inked nothing vouches for the move.
+    assert not verifier._holds(
+        strip_ink(False, False), inner, outer, Side.LEFT
+    )
