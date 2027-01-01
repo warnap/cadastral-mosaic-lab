@@ -121,6 +121,14 @@
 
 ### Fixed
 
+- A frame of faint dotted lines, where no line is found, is looked for
+  by the local contrast summed along the sheet (slightly turned lines
+  too) and taken when the ticks of three sides or more agree and it
+  holds a whole section (`faint`, module `frame.faint`). Małastów I now
+  has its frame (4 px from the one measured by eye) and all 23 reference
+  frames are detected; covers still have none. Małastów I is placed,
+  but on a weak fit half a section off (its map is off its frame, as on
+  sheet IV): 50/53 sheets placed, seams agreeing 48/50.
 - Frame detection takes the paper colour from the brighter share of
   the pixels that can be paper, as the paper levelling did
   (`scan.brighter`, moved from `paper`): woods covering most of a sheet

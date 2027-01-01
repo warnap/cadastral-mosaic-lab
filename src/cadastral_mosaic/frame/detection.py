@@ -31,6 +31,7 @@ from scipy import ndimage
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.bowed_sides import SideFollower
+from cadastral_mosaic.frame.faint import FaintFrameFinder
 from cadastral_mosaic.frame.ink_check import InkCheck, InkLayer, InkVerifier
 from cadastral_mosaic.frame.lines import LineCandidate, LineDetector
 from cadastral_mosaic.frame.scale_bar import ScaleBar, TickPeriod
@@ -198,6 +199,7 @@ class FrameDetector:
         self.verifier = InkVerifier(config)
         self.follower = SideFollower(config)
         self.scale_bar = ScaleBar(config)
+        self.faint = FaintFrameFinder(config)
 
     def detect(self, scan: np.ndarray) -> FrameResult:
         """Run all steps on one scan.
@@ -210,9 +212,25 @@ class FrameDetector:
         found = self.find_in_work_copy(work.dark, work.sheet)
         ink = self.inks.layer(scan, work.paper)
         result = self._first_result(work, found, ink)
-        if found.status == FrameStatus.NO_FRAME:
-            return result
-        frame = self._on_scan(scan, ink, result)
+        if found.status != FrameStatus.NO_FRAME:
+            frame = self._on_scan(scan, ink, result)
+        else:
+            faint = self._faint_frame(scan, ink, result)
+            if faint is None:
+                return result
+            frame = faint
+        self._checked(scan, ink, frame, result)
+        return result
+
+    def _checked(
+        self,
+        scan: np.ndarray,
+        ink: np.ndarray,
+        frame: np.ndarray,
+        result: FrameResult,
+    ) -> None:
+        """Check a frame against the ink and its scale bar; complete it."""
+        work = result.work
         result.corners = frame * work.scale
         layer = InkLayer(ink, work.inner, work.scale)
         result.ink_check = self.verifier.verify_with_ink(
@@ -225,7 +243,34 @@ class FrameDetector:
             result.add_reason(problem)
         self._colour_outside_frame(result)
         result.frame = frame
-        return result
+
+    def _faint_frame(
+        self, scan: np.ndarray, ink: np.ndarray, result: FrameResult
+    ) -> np.ndarray | None:
+        """Return a frame of faint lines found by its ticks, or None.
+
+        Only where no line was found (see FaintFrameFinder); its sides
+        follow the paper's bow like any other.
+        """
+        work = result.work
+        rows, columns = np.nonzero(work.sheet)
+        bounds = (
+            columns.min() / work.scale,
+            rows.min() / work.scale,
+            columns.max() / work.scale,
+            rows.max() / work.scale,
+        )
+        darkness = self.inks.darkness(scan, work.paper)
+        frame = self.faint.find(darkness, ink, bounds)
+        if frame is None:
+            return None
+        result.status = FrameStatus.AMBIGUOUS
+        result.reason = "faint lines: the frame found by its scale bar"
+        result.how = dict.fromkeys(SIDES, SideSource.LINE)
+        frame, result.edges = self.follower.sample_sides(
+            darkness, frame, set()
+        )
+        return frame
 
     def _first_result(
         self, work: WorkCopy, found: WorkFrame, ink: np.ndarray

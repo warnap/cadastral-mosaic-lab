@@ -106,6 +106,24 @@ scale_bar:
   strength: 0.2  # ... by the mean autocorrelation there, at least
   agree: 0.02  # sides agreeing within this share give the scan's period
 
+faint:
+  # A frame of faint dotted lines, where no line was found: found by the
+  # local contrast summed along the sheet, checked by its scale bar.
+  contrast: 0.01  # darkness above its mean across this share of the
+  # shorter side ...
+  cap: 0.15  # ... counted up to this (lettering does not outweigh a line)
+  bands: 16  # the sheet summed in this many bands along the lines ...
+  max_turn: 1.0  # ... shifted for lines turned this many degrees at most
+  turn_step: 0.1  # ... every this many degrees
+  inset: 0.1  # the sheet's ends (this share) left out of the sums
+  zone: 0.35  # a side is looked for in this share of the sheet at its end
+  keep: 5  # the most prominent lines of a side ...
+  apart: 0.005  # ... this share of the shorter side apart at least
+  shortlist: 3  # ... and the best of them by their ticks tried together
+  min_sides: 3  # a frame: this many sides with ticks of one period ...
+  section: [25, 20]  # ... holding a whole section: ticks across and down
+  tolerance: 1.0  # ... within this many ticks
+
 fragment:
   sheet_width: 1500  # px of a full sheet's frame width when straightened
   full_sheet: 0.8  # frames at least this share of the widest count as full

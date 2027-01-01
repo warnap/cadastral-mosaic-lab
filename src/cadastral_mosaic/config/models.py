@@ -145,6 +145,24 @@ class ScaleBarConfig(Section):
     agree: float
 
 
+class FaintConfig(Section):
+    """A frame of faint lines, found by its scale bar (no line found)."""
+
+    contrast: float
+    cap: float
+    bands: int
+    max_turn: float
+    turn_step: float
+    inset: float
+    zone: float
+    keep: int
+    apart: float
+    shortlist: int
+    min_sides: int
+    section: list[int]
+    tolerance: float
+
+
 class FragmentConfig(Section):
     """Straightened fragments, their trimming and edge measurements."""
 
@@ -319,6 +337,7 @@ class Config(Section):
     ink_check: InkCheckConfig
     bow: BowConfig
     scale_bar: ScaleBarConfig
+    faint: FaintConfig
     fragment: FragmentConfig
     matching: MatchingConfig
     grid: GridConfig
