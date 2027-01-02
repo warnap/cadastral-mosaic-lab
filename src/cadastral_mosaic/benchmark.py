@@ -13,6 +13,9 @@ some sheets, where its frame is. Against them, per archive and in total:
 - neighbour pairs: pairs of full sheets whose sections meet that are
   joined by a seam the sections agree with (recall);
 - wrong seams: seams the sections contradict (precision);
+- gaps: neighbour sheets (both placed) laid further apart, or over each
+  other, than ``export.contact`` where their sections meet; a seam
+  can agree on the sections and still leave a gap;
 - residual: how far the content still disagrees across seams (px);
 - margin: how clearly the layout beats the next best one.
 
@@ -65,6 +68,7 @@ class ArchiveScore:
     joined_seams: int = 0  # seams the layout agrees with
     missing_pairs: list[list[int]] = field(default_factory=list)
     wrong_seams: list[str] = field(default_factory=list)
+    gaps: list[str] = field(default_factory=list)  # neighbours apart
     unplaced: dict[int, str] = field(default_factory=dict)  # scan: why
     corner_errors: dict[int, float | None] = field(default_factory=dict)
     residual_mean: float | None = None
@@ -96,6 +100,43 @@ def corner_errors(
         distances = np.linalg.norm(np.asarray(summary.frame) - frame, axis=1)
         errors[scan] = float(distances.max())
     return errors
+
+
+Box = tuple[tuple[int, int], tuple[int, int]]  # position, size (px)
+
+
+def gaps(run: ArchiveRun) -> list[str]:
+    """Return the neighbour sheets laid apart (or over each other).
+
+    For each pair of the layout whose sections meet and which are both
+    placed, the distance between their rectangles where they meet
+    (across if their columns differ, else down): more than
+    ``export.contact`` of the sheet width either way is a gap.
+    """
+    grid, layout = run.grid, run.layout
+    assert grid is not None and layout is not None
+    cells = layout.cells()
+    boxes = {
+        key[0]: (position, grid.laid[key].size)
+        for key, position in grid.placed.items()
+    }
+    limit = grid.config.export.contact * grid.config.fragment.sheet_width
+    found = []
+    for pair in sorted(sorted(pair) for pair in layout.neighbour_pairs()):
+        if all(sheet in boxes for sheet in pair):
+            axis = int(abs(cells[pair[0]][0] - cells[pair[1]][0]) <= 0.5)
+            first, second = sorted(pair, key=lambda sheet: cells[sheet][axis])
+            gap = gap_between(boxes[first], boxes[second], axis)
+            if abs(gap) > limit:
+                where = ("across", "down")[axis]
+                found.append(f"{first}-{second} {where}: {gap:+d} px")
+    return found
+
+
+def gap_between(first: Box, second: Box, axis: int) -> int:
+    """Return how far a box begins after another ends along an axis."""
+    (first_at, first_size), (second_at, _) = first, second
+    return second_at[axis] - (first_at[axis] + first_size[axis])
 
 
 def score(run: ArchiveRun, layout_name: str, seconds: float) -> ArchiveScore:
@@ -136,6 +177,7 @@ def score(run: ArchiveRun, layout_name: str, seconds: float) -> ArchiveScore:
             for seam, verdict in zip(grid.seams, run.verdicts, strict=True)
             if verdict.verdict is Verdict.DISAGREES
         ],
+        gaps=gaps(run),
         unplaced={
             scan: why_unplaced(summaries.get(scan))
             for scan in sorted(in_layout - placed)
@@ -227,6 +269,9 @@ def totals(scores: list[ArchiveScore]) -> dict[str, Any]:
         ),
         "reference frames (measured/undetected)": f"{len(errors)}/"
         f"{undetected}",
+        "gaps between neighbours": sum(
+            len(archive.gaps) for archive in scores
+        ),
         "ambiguous layouts": sum(archive.ambiguous for archive in scores),
         "seconds": round(sum(archive.seconds for archive in scores)),
     }
@@ -270,6 +315,7 @@ def table(scores: list[ArchiveScore]) -> str:
             "placed",
             "pairs",
             "wrong",
+            "gaps",
             "corners px med/max",
             "residual px",
             "margin",
@@ -288,12 +334,13 @@ def table(scores: list[ArchiveScore]) -> str:
                 f"{archive.placed}/{archive.scans}",
                 f"{archive.joined}/{archive.pairs}",
                 str(len(archive.wrong_seams)),
+                str(len(archive.gaps)),
                 corners(archive),
                 residual,
                 margin(archive),
             )
         )
-    widths = [max(len(row[column]) for row in rows) for column in range(8)]
+    widths = [max(len(row[column]) for row in rows) for column in range(9)]
     return "\n".join(
         "  ".join(
             cell.ljust(width) for cell, width in zip(row, widths, strict=True)

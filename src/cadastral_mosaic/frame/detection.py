@@ -417,7 +417,8 @@ class FrameDetector:
 
         Coloured areas outside the frame not touching the sheet's edge (a
         colour chart) are kept; too much map colour outside makes the
-        frame ambiguous. A frame holds a map with enough colour inside.
+        frame ambiguous. A frame holds a map with enough map inside
+        (_holds_map).
         """
         work = result.work
         assert result.corners is not None
@@ -435,8 +436,22 @@ class FrameDetector:
             )
         result.shown = work.paper_area | crop
         result.kept = kept
-        colour = work.classes.colour[inside]
-        result.holds_map = bool(colour.mean() >= self.config.min_map_colour)
+        result.holds_map = self._holds_map(work, inside)
+
+    def _holds_map(self, work: WorkCopy, inside: np.ndarray) -> bool:
+        """Whether a frame holds a map: its colour or washes, enough of it.
+
+        Washes are neutral, darker than the paper and no ink (grey woods,
+        waste land: a sheet may show nothing else), as in a fragment's
+        map area (``ColourClassifier.map_area``); specks are dropped.
+        """
+        colours = self.preparer.colours
+        washed = colours.wash(work.balanced) & work.inner & ~work.dark
+        mapped = ndimage.binary_opening(
+            work.classes.colour | washed, iterations=2
+        )
+        mapped = ndimage.binary_closing(mapped, iterations=2)
+        return bool(mapped[inside].mean() >= self.config.min_map_colour)
 
     def find_in_work_copy(
         self, dark: np.ndarray, sheet: np.ndarray

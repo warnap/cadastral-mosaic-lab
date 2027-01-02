@@ -77,6 +77,11 @@
 
 ### Added
 
+- The benchmark measures gaps: neighbour sheets (both placed) laid
+  further apart, or over each other, than `export.contact` where their
+  sections meet. Seams are checked on cells only, so a seam could agree
+  and leave a gap (Pstrążne I, 300 px, before the strip threshold fix).
+  No gaps on the seven archives now.
 - Notebook 07: the village sketch from an archive's cover as a mask,
   scaled by its grid of sections and laid on the mosaic (an experiment,
   set aside).
@@ -121,6 +126,17 @@
 
 ### Fixed
 
+- A frame holds a map when its map colour or washes (grey woods, waste
+  land, no ink) are enough (`FrameDetector._holds_map`, as a fragment's
+  `map_area`): Przegonina 12, all woods, is a map now. It is not placed
+  (one crossing on its edges), and the layout search marks Przegonina
+  ambiguous over where it might go; the other sheets lie as before.
+- A fragment is a strip when its size is off a full sheet's by more than
+  a tenth (`fragment.partial`, was a fifth): strips 20 ticks across are
+  off by exactly a fifth and, a pixel wider at a slightly other scale,
+  passed for full sheets laid on the grid's cells, 300 px from their
+  neighbour (Pstrążne I since the paper colour change; the benchmark
+  checks cells, not the gap). Full sheets are off by 0.02 at most.
 - A frame a whole section's ticks one way but whole ticks more the other
   (a title sheet's signature rule taken for its bottom) moves that side
   in to the inked line those ticks inside (`InkVerifier.inner_line`;
