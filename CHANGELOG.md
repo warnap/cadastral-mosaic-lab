@@ -121,6 +121,10 @@
 
 ### Fixed
 
+- A strip is fitted flush with a sheet only on seven matched crossings
+  (`strips.min_fit_crossings`, was five): Małastów I no longer sits half
+  a section off on five (every right fit has seven or more); it stays
+  unplaced. Seams agreeing 49/49, sheets placed 49/53.
 - A full sheet whose map lies off its frame's section gets a second
   chance after the grid: slid along the sides of the others like a
   strip (`StripPlacer.reconsider`, sharing `best_slide` with the
