@@ -8,7 +8,7 @@ the bands shifted for a slight turn of the lines; the most prominent
 lines near each end of the sheet are the candidates. Each is scored by
 the scale bar outside it (``ScaleBar``); the best of each side are put
 together, and a frame is taken when the ticks of enough sides agree and
-it holds a whole section (``section`` ticks across and down).
+it holds a whole section (``scale_bar.section`` ticks across and down).
 """
 
 import itertools
@@ -228,7 +228,7 @@ class FaintFrameFinder:
         angle (a frame was ruled square: lines turned to make up for a
         wrong side do not meet square).
         """
-        wanted_across, wanted_down = self.settings.section
+        wanted_across, wanted_down = self.scale_bar.config.section
         top, right, bottom, left = self._lengths(frame)
         ratios = np.array([top, bottom])[:, None] / np.array([right, left])
         slack = self.settings.tolerance / wanted_down
@@ -245,7 +245,7 @@ class FaintFrameFinder:
         """Return how well a frame holds, None if it does not.
 
         At least ``min_sides`` sides carry ticks of one period, and each
-        side is ``section`` ticks long (across or down) within
+        side is a section's ticks long (across or down) within
         ``tolerance``; the mean tick strength counts less the further
         the sides are off.
         """
@@ -260,7 +260,7 @@ class FaintFrameFinder:
         agreeing = largest_agreeing(strong, self.scale_bar.config.agree)
         if len(agreeing) < settings.min_sides:
             return None
-        wanted_across, wanted_down = settings.section
+        wanted_across, wanted_down = self.scale_bar.config.section
         wanted = np.array([wanted_across, wanted_down] * 2)
         off = np.abs(
             self._lengths(frame) / float(np.median(agreeing)) - wanted

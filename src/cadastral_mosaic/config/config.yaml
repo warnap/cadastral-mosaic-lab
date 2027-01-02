@@ -105,6 +105,7 @@ scale_bar:
   harmonics: 4  # a period is scored at this many multiples ...
   strength: 0.2  # ... by the mean autocorrelation there, at least
   agree: 0.02  # sides agreeing within this share give the scan's period
+  section: [25, 20]  # ticks across and down a whole section's frame
 
 faint:
   # A frame of faint dotted lines, where no line was found: found by the
@@ -121,8 +122,8 @@ faint:
   apart: 0.005  # ... this share of the shorter side apart at least
   shortlist: 3  # ... and the best of them by their ticks tried together
   min_sides: 3  # a frame: this many sides with ticks of one period ...
-  section: [25, 20]  # ... holding a whole section: ticks across and down
-  tolerance: 0.5  # ... each side within this many ticks
+  tolerance: 0.5  # ... each side within this many ticks of a whole
+  # section's (scale_bar.section)
   square: 0.5  # ... and its corners within this many degrees of square
 
 fragment:

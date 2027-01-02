@@ -198,6 +198,38 @@ class InkVerifier:
                 return float(offset)
         return None
 
+    def inner_line(
+        self,
+        ink: np.ndarray,
+        frame: np.ndarray,
+        side: Side,
+        reach: tuple[float, float],
+    ) -> tuple[float, float] | None:
+        """Return the best inked line parallel inside a side, and its ink.
+
+        Lines ``reach`` px (from, to) inside the side are checked like the
+        side itself; the one inked along the most of its length, at least
+        ``min_side_ink``, is returned with its share; None if none is.
+        """
+        band, _ = self._bands(ink)
+        inwards = -outward_normal(frame, side)
+        first, second = side.corners
+        best: tuple[float, float] | None = None
+        for offset in np.arange(reach[0], reach[1] + 1, 1.0):
+            share = float(
+                self.inks.inked_along(
+                    ink,
+                    frame[first] + offset * inwards,
+                    frame[second] + offset * inwards,
+                    band,
+                ).mean()
+            )
+            if share >= self.config.min_side_ink and (
+                best is None or share > best[1]
+            ):
+                best = (float(offset), share)
+        return best
+
     @staticmethod
     def _turn(first: Line, second: Line) -> float:
         """Return the angle between two lines (degrees, 0 to 90)."""

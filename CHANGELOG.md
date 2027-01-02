@@ -121,6 +121,12 @@
 
 ### Fixed
 
+- A frame a whole section's ticks one way but whole ticks more the other
+  (a title sheet's signature rule taken for its bottom) moves that side
+  in to the inked line those ticks inside (`InkVerifier.inner_line`;
+  `scale_bar.section`, moved from `faint`). Dragaszów I now holds its
+  section (25 x 20 ticks, was 25 x 21); its seam with II agrees more
+  surely.
 - A strip is fitted flush with a sheet only on seven matched crossings
   (`strips.min_fit_crossings`, was five): Małastów I no longer sits half
   a section off on five (every right fit has seven or more); it stays

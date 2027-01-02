@@ -3,7 +3,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import ndimage
 
+from cadastral_mosaic.frame.detection import FrameDetector
 from cadastral_mosaic.frame.faint import FaintFrameFinder
+from cadastral_mosaic.geometry import Side
 
 WIDTH, HEIGHT = 1500, 1400
 PERIOD = 50  # px between ticks: a section is 25 x 20 of them
@@ -107,3 +109,29 @@ def test_a_turned_frame_is_found_turned() -> None:
 
 def test_ticks_of_different_periods_make_no_frame() -> None:
     assert found(Drawing(periods=[PERIOD, 70, PERIOD, 70])) is None
+
+
+def test_a_rule_a_tick_below_the_frame_is_left_for_the_frame() -> None:
+    # A whole section's frame (25 x 20 ticks) with a signature rule one
+    # tick below it, taken for the bottom: the bottom moves back up.
+    ink = np.zeros((HEIGHT, WIDTH), dtype=np.float32)
+    ink[TOP, LEFT : RIGHT + 1] = ink[BOTTOM, LEFT : RIGHT + 1] = 1
+    ink[TOP : BOTTOM + 1, LEFT] = ink[TOP : BOTTOM + 1, RIGHT] = 1
+    ink[BOTTOM + PERIOD, LEFT : RIGHT + 1] = 1  # the signatures' rule
+    ticked(ink, Drawing())
+    taken = CORNERS.copy()
+    taken[2:, 1] += PERIOD
+    found = FrameDetector()._section_inside(ink, taken, set())
+    assert found is not None
+    frame, side, distance = found
+    assert side == Side.BOTTOM
+    assert abs(distance - PERIOD) <= 2
+    assert np.abs(frame - CORNERS).max() <= 2
+
+
+def test_a_whole_section_frame_keeps_its_sides() -> None:
+    ink = np.zeros((HEIGHT, WIDTH), dtype=np.float32)
+    ink[TOP, LEFT : RIGHT + 1] = ink[BOTTOM, LEFT : RIGHT + 1] = 1
+    ink[TOP : BOTTOM + 1, LEFT] = ink[TOP : BOTTOM + 1, RIGHT] = 1
+    ticked(ink, Drawing())
+    assert FrameDetector()._section_inside(ink, CORNERS, set()) is None

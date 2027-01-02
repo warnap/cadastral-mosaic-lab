@@ -143,6 +143,7 @@ class ScaleBarConfig(Section):
     harmonics: int
     strength: float
     agree: float
+    section: list[int]
 
 
 class FaintConfig(Section):
@@ -159,7 +160,6 @@ class FaintConfig(Section):
     apart: float
     shortlist: int
     min_sides: int
-    section: list[int]
     tolerance: float
     square: float
 
