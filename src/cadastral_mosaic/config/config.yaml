@@ -64,7 +64,8 @@ lines:
 frame:
   min_area: 0.2  # the frame covers at least this share of the sheet's area
   max_angle_off: 20  # degrees a corner may be off a right angle
-  min_map_colour: 0.005  # a map sheet: this share of colour in its frame
+  min_map_colour: 0.005  # a map sheet: this share of map (colour, washes)
+  # in its frame
   max_colour_outside: 0.01  # map colour outside the frame: share of its area
   min_colour_area: 0.0002  # kept colour outside: share of the sheet at least
   colour_margin: 0.005  # ... grown by this

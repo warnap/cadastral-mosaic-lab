@@ -121,6 +121,11 @@
 
 ### Fixed
 
+- A frame holds a map when its map colour or washes (grey woods, waste
+  land, no ink) are enough (`FrameDetector._holds_map`, as a fragment's
+  `map_area`): Przegonina 12, all woods, is a map now. It is not placed
+  (one crossing on its edges), and the layout search marks Przegonina
+  ambiguous over where it might go; the other sheets lie as before.
 - A fragment is a strip when its size is off a full sheet's by more than
   a tenth (`fragment.partial`, was a fifth): strips 20 ticks across are
   off by exactly a fifth and, a pixel wider at a slightly other scale,
