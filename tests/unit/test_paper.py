@@ -89,7 +89,7 @@ def test_a_large_pale_field_is_no_paper_and_stays_coloured() -> None:
     leveller = PaperLeveller()
     rgb, _ = leveller.preparer.work_copy(scan)
     sheet = leveller.preparer.sheet(rgb)
-    paper = leveller.paper_colour(rgb, sheet)
+    paper = leveller.preparer.paper_colour(rgb, sheet)
     mask = leveller.mask(rgb, leveller.preparer.inner(sheet), paper)
     assert mask[80:320, 170:430].mean() < 0.05
     field = levelled(scan, Levelling.LOCAL)[150:250, 250:350]

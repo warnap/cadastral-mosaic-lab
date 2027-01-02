@@ -121,6 +121,53 @@
 
 ### Fixed
 
+- A frame a whole section's ticks one way but whole ticks more the other
+  (a title sheet's signature rule taken for its bottom) moves that side
+  in to the inked line those ticks inside (`InkVerifier.inner_line`;
+  `scale_bar.section`, moved from `faint`). Dragaszów I now holds its
+  section (25 x 20 ticks, was 25 x 21); its seam with II agrees more
+  surely.
+- A strip is fitted flush with a sheet only on seven matched crossings
+  (`strips.min_fit_crossings`, was five): Małastów I no longer sits half
+  a section off on five (every right fit has seven or more); it stays
+  unplaced. Seams agreeing 49/49, sheets placed 49/53.
+- A full sheet whose map lies off its frame's section gets a second
+  chance after the grid: slid along the sides of the others like a
+  strip (`StripPlacer.reconsider`, sharing `best_slide` with the
+  strips), it moves where its crossings run on beyond chance by
+  `strips.min_score` and beat its grid seams' by `strips.margin`.
+  Małastów IV (a title sheet with the top of the next section) moves up
+  598 px: neighbour pairs 43/54 (42), seams agreeing 49/50 (48/50); no
+  other sheet moves.
+- A frame of faint dotted lines, where no line is found, is looked for
+  by the local contrast summed along the sheet (slightly turned lines
+  too) and taken when the ticks of three sides or more agree and it
+  holds a whole section, each side within half a tick of it and every
+  corner square within `faint.square` (`faint`, module `frame.faint`;
+  the contrast is summed once per direction). Małastów I now
+  has its frame (4 px from the one measured by eye) and all 23 reference
+  frames are detected; covers still have none. Małastów I is placed,
+  but on a weak fit half a section off (its map is off its frame, as on
+  sheet IV): 50/53 sheets placed, seams agreeing 48/50.
+- Frame detection takes the paper colour from the brighter share of
+  the pixels that can be paper, as the paper levelling did
+  (`scan.brighter`, moved from `paper`): woods covering most of a sheet
+  no longer pass for its paper (Dragaszów IV now has a frame and is
+  placed). A side moves out to an outer line when the inked neighbouring
+  sides reach it; a missing one (a strip's torn edge) no longer refuses
+  the move. Benchmark: 49/53 sheets placed (48 before), 35 frames ok
+  (30), worst corner error 548 px (587); neighbour pairs stay 42/54.
+- The village boundary closes on five of the seven archives instead of
+  one (Bartne; now also Pętna, Przegonina, Pstrążne, Wapienne), so
+  their maps are cut on the red line instead of the map's edge: no more
+  holes inside the village, title blocks and strips of paper beyond the
+  line. It leaked where the red line stopped just short of the mosaic's
+  edge (the rim is now `boundary.join` wide), where it broke inside the
+  map (every end of its pieces is bridged now; `boundary.edge` and
+  `boundary.around` are gone) and where two pieces stood a little apart
+  at a seam (ends of different pieces pair however close; only the
+  spurs of one piece do not). Małastów (a misplaced sheet) and
+  Dragaszów (half its sheets) still do not close.
 - Unpacking an archive uses a fresh temporary folder, so archives such
   as `abc.1` and `abc.2` no longer share one and a folder named
   `abc.partial` is no longer deleted.

@@ -133,7 +133,37 @@ class ScanPreparer:
         )
 
     def paper_colour(self, rgb: np.ndarray, sheet: np.ndarray) -> np.ndarray:
-        """Return the most frequent colour of the old paper (RGB)."""
+        """Return the most frequent colour of the old paper (RGB, 0-255).
+
+        Among pixels that can be paper: yellowed paper and its stains are
+        no greener than red and no bluer than green (a green field may
+        cover more of the sheet than the paper does), and paper is the
+        brightest of them (the ``brighter`` share: not grey-brown woods,
+        which may cover more of a sheet than its paper).
+        """
+        channels = rgb.astype(np.int32)
+        red, green, blue = (channels[..., channel] for channel in range(3))
+        paper_like = sheet & (blue <= green) & (green <= red + 2)
+        if paper_like.any():
+            lightness = channels.sum(axis=2)
+            share = 100 * (1 - self.config.brighter)
+            darkest = np.percentile(lightness[paper_like], share)
+            brightest = paper_like & (lightness > darkest)
+            if brightest.any():  # else the paper itself is the brightest
+                paper_like = brightest
+        try:
+            return self.most_frequent_colour(rgb, paper_like)
+        except ValueError:  # nothing paper-like: the whole sheet
+            return self.most_frequent_colour(rgb, sheet)
+
+    def most_frequent_colour(
+        self, rgb: np.ndarray, sheet: np.ndarray
+    ) -> np.ndarray:
+        """Return the most frequent colour of a sheet's old paper (RGB).
+
+        Nearly black pixels and neutral white ones (archive cards, the
+        scanner) are left out.
+        """
         colours = rgb[sheet].astype(np.int32)
         low, high = colours.min(axis=1), colours.max(axis=1)
         white = (low > self.config.white_fill) & (

@@ -38,6 +38,7 @@ class ScanConfig(Section):
     background_opening: int
     white_page_paper: float
     histogram_levels: int
+    brighter: float
     nearly_black: int
     white_fill: int
     white_spread: int
@@ -142,6 +143,25 @@ class ScaleBarConfig(Section):
     harmonics: int
     strength: float
     agree: float
+    section: list[int]
+
+
+class FaintConfig(Section):
+    """A frame of faint lines, found by its scale bar (no line found)."""
+
+    contrast: float
+    cap: float
+    bands: int
+    max_turn: float
+    turn_step: float
+    inset: float
+    zone: float
+    keep: int
+    apart: float
+    shortlist: int
+    min_sides: int
+    tolerance: float
+    square: float
 
 
 class FragmentConfig(Section):
@@ -210,6 +230,7 @@ class StripsConfig(Section):
     flush_share: float
     min_fit_crossings: int
     max_overlap_area: float
+    margin: float
 
 
 class MendingConfig(Section):
@@ -252,8 +273,6 @@ class BoundaryConfig(Section):
     fill: float
     join: float
     gap: float
-    edge: float
-    around: float
     width: float
     agree: float
 
@@ -274,7 +293,6 @@ class PaperConfig(Section):
     near: PositiveInt
     smooth: float
     reduce: PositiveInt
-    brighter: float
     min_cover: float
     max_gain: float
     seam_near: int
@@ -321,6 +339,7 @@ class Config(Section):
     ink_check: InkCheckConfig
     bow: BowConfig
     scale_bar: ScaleBarConfig
+    faint: FaintConfig
     fragment: FragmentConfig
     matching: MatchingConfig
     grid: GridConfig

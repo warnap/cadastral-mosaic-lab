@@ -31,6 +31,7 @@ from scipy import ndimage
 from cadastral_mosaic.config.models import Config
 from cadastral_mosaic.config.settings import DEFAULT
 from cadastral_mosaic.frame.bowed_sides import SideFollower
+from cadastral_mosaic.frame.faint import FaintFrameFinder
 from cadastral_mosaic.frame.ink_check import InkCheck, InkLayer, InkVerifier
 from cadastral_mosaic.frame.lines import LineCandidate, LineDetector
 from cadastral_mosaic.frame.scale_bar import ScaleBar, TickPeriod
@@ -40,6 +41,7 @@ from cadastral_mosaic.geometry import (
     Side,
     corners_of,
     normal_of,
+    outward_normal,
     pixels,
     polygon_mask,
 )
@@ -198,6 +200,7 @@ class FrameDetector:
         self.verifier = InkVerifier(config)
         self.follower = SideFollower(config)
         self.scale_bar = ScaleBar(config)
+        self.faint = FaintFrameFinder(config)
 
     def detect(self, scan: np.ndarray) -> FrameResult:
         """Run all steps on one scan.
@@ -210,9 +213,33 @@ class FrameDetector:
         found = self.find_in_work_copy(work.dark, work.sheet)
         ink = self.inks.layer(scan, work.paper)
         result = self._first_result(work, found, ink)
-        if found.status == FrameStatus.NO_FRAME:
-            return result
-        frame = self._on_scan(scan, ink, result)
+        if found.status != FrameStatus.NO_FRAME:
+            frame = self._on_scan(scan, ink, result)
+        else:
+            faint = self._faint_frame(scan, ink, result)
+            if faint is None:
+                return result
+            frame = faint
+        self._checked(scan, ink, frame, result)
+        return result
+
+    def _checked(
+        self,
+        scan: np.ndarray,
+        ink: np.ndarray,
+        frame: np.ndarray,
+        result: FrameResult,
+    ) -> None:
+        """Check a frame against the ink and its scale bar; complete it."""
+        work = result.work
+        inside = self._section_inside(ink, frame, result.along_edge)
+        if inside is not None:
+            frame, side, distance = inside
+            result.moved[side] = result.moved.get(side, 0.0) - distance
+            darkness = self.inks.darkness(scan, work.paper)
+            frame, result.edges = self.follower.sample_sides(
+                darkness, frame, result.along_edge
+            )
         result.corners = frame * work.scale
         layer = InkLayer(ink, work.inner, work.scale)
         result.ink_check = self.verifier.verify_with_ink(
@@ -225,7 +252,100 @@ class FrameDetector:
             result.add_reason(problem)
         self._colour_outside_frame(result)
         result.frame = frame
-        return result
+
+    def _section_inside(
+        self, ink: np.ndarray, frame: np.ndarray, along_edge: set[Side]
+    ) -> tuple[np.ndarray, Side, float] | None:
+        """Return the frame with a side moved in to a whole section's.
+
+        A frame a whole section's ticks across (``scale_bar.section``,
+        within ``faint.tolerance``) but a whole number of ticks more down
+        (or the other way round) took a rule beyond the frame for one
+        side (the signatures' under a title sheet). The inked parallel
+        line that many ticks inside the top or the bottom (left or right)
+        becomes that side. Return the frame, the side and how far it
+        moved (px); None when the frame holds its section or no such line
+        is found.
+        """
+        ticks = self.scale_bar.periods(ink, frame, along_edge)
+        period = self.scale_bar.scan_period(ticks)
+        excess = None if period is None else self._excess(frame, period)
+        if excess is None:
+            return None
+        distance, sides = excess
+        slack = self.faint.settings.tolerance * (period or 0.0)
+        found = {
+            side: line
+            for side in sides
+            if side not in along_edge
+            and (
+                line := self.verifier.inner_line(
+                    ink, frame, side, (distance - slack, distance + slack)
+                )
+            )
+        }
+        if not found:
+            return None
+        side = max(found, key=lambda name: found[name][1])
+        offset = found[side][0]
+        inwards = -outward_normal(frame, side)
+        moved = frame.copy()
+        for corner in side.corners:
+            moved[corner] = frame[corner] + offset * inwards
+        return moved, side, offset
+
+    def _excess(
+        self, frame: np.ndarray, period: float
+    ) -> tuple[float, tuple[Side, Side]] | None:
+        """Return how far a frame is whole ticks beyond a section, and where.
+
+        None unless one way it holds a section's ticks and the other way a
+        whole number more (within ``faint.tolerance``).
+        """
+        tolerance = self.faint.settings.tolerance
+        top, right, bottom, left = np.linalg.norm(
+            np.roll(frame, -1, axis=0) - frame, axis=1
+        )
+        wanted_across, wanted_down = self.scale_bar.config.section
+        across = (top + bottom) / 2 / period - wanted_across
+        down = (left + right) / 2 / period - wanted_down
+        if abs(across) <= tolerance and round(down) >= 1:
+            extra, sides = down, (Side.BOTTOM, Side.TOP)
+        elif abs(down) <= tolerance and round(across) >= 1:
+            extra, sides = across, (Side.RIGHT, Side.LEFT)
+        else:
+            return None
+        if abs(extra - round(extra)) > tolerance:
+            return None
+        return round(extra) * period, sides
+
+    def _faint_frame(
+        self, scan: np.ndarray, ink: np.ndarray, result: FrameResult
+    ) -> np.ndarray | None:
+        """Return a frame of faint lines found by its ticks, or None.
+
+        Only where no line was found (see FaintFrameFinder); its sides
+        follow the paper's bow like any other.
+        """
+        work = result.work
+        rows, columns = np.nonzero(work.sheet)
+        bounds = (
+            columns.min() / work.scale,
+            rows.min() / work.scale,
+            columns.max() / work.scale,
+            rows.max() / work.scale,
+        )
+        darkness = self.inks.darkness(scan, work.paper)
+        frame = self.faint.find(darkness, ink, bounds)
+        if frame is None:
+            return None
+        result.status = FrameStatus.AMBIGUOUS
+        result.reason = "faint lines: the frame found by its scale bar"
+        result.how = dict.fromkeys(SIDES, SideSource.LINE)
+        frame, result.edges = self.follower.sample_sides(
+            darkness, frame, set()
+        )
+        return frame
 
     def _first_result(
         self, work: WorkCopy, found: WorkFrame, ink: np.ndarray

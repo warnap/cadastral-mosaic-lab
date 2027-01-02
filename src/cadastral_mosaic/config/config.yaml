@@ -14,6 +14,8 @@ scan:
   background_opening: 3  # ... and wider than about twice this (px)
   white_page_paper: 0.2  # a white page: less than this neither white nor black
   histogram_levels: 32  # colour histogram steps per channel (paper colour)
+  brighter: 0.5  # ... among this brightest share of the pixels that can be
+  # paper (not woods, not stains)
   nearly_black: 80  # ... pixels with no channel above this are left out
   white_fill: 225  # ... and neutral white ones: all channels above this
   white_spread: 12  # ... spread by less than this
@@ -103,6 +105,26 @@ scale_bar:
   harmonics: 4  # a period is scored at this many multiples ...
   strength: 0.2  # ... by the mean autocorrelation there, at least
   agree: 0.02  # sides agreeing within this share give the scan's period
+  section: [25, 20]  # ticks across and down a whole section's frame
+
+faint:
+  # A frame of faint dotted lines, where no line was found: found by the
+  # local contrast summed along the sheet, checked by its scale bar.
+  contrast: 0.01  # darkness above its mean across this share of the
+  # shorter side ...
+  cap: 0.15  # ... counted up to this (lettering does not outweigh a line)
+  bands: 16  # the sheet summed in this many bands along the lines ...
+  max_turn: 1.0  # ... shifted for lines turned this many degrees at most
+  turn_step: 0.1  # ... every this many degrees
+  inset: 0.1  # the sheet's ends (this share) left out of the sums
+  zone: 0.35  # a side is looked for in this share of the sheet at its end
+  keep: 5  # the most prominent lines of a side ...
+  apart: 0.005  # ... this share of the shorter side apart at least
+  shortlist: 3  # ... and the best of them by their ticks tried together
+  min_sides: 3  # a frame: this many sides with ticks of one period ...
+  tolerance: 0.5  # ... each side within this many ticks of a whole
+  # section's (scale_bar.section)
+  square: 0.5  # ... and its corners within this many degrees of square
 
 fragment:
   sheet_width: 1500  # px of a full sheet's frame width when straightened
@@ -160,8 +182,10 @@ strips:
   # its free edge without shift ...
   flush_share: 0.5  # ... or flush with one end of a side, when the shorter
   # of the two is at least this share of the longer
-  min_fit_crossings: 5  # ... confirmed by this many matched crossings
+  min_fit_crossings: 7  # ... confirmed by this many matched crossings
   max_overlap_area: 0.05  # placed fragments overlap by this share at most
+  margin: 2.0  # a full sheet moves off the grid to where its crossings beat
+  # its grid seams' (chance) by this many sd
 
 mending:
   reach: 0.015  # a seam's content disagrees by at most this share of
@@ -197,8 +221,6 @@ boundary:
   fill: 0.3  # ... filling at most this share of its box (a line)
   join: 0.004  # pieces this close (misaligned at seams) join
   gap: 0.2  # ends of pieces this far apart are bridged by a line
-  edge: 0.85  # ... ends at the map's edge: less map than this around them
-  around: 0.04  # ... in a square this wide
   width: 0.012  # red within this of the outside is the boundary
   agree: 0.3  # closed: the inside is the map's area within this share
 
@@ -216,8 +238,6 @@ paper:
   # (0-255, white-balanced)
   smooth: 0.03  # paper model smoothed over this share of the shorter side
   reduce: 8  # ... on a copy this many times smaller than the working copy
-  brighter: 0.5  # the paper colour: the most frequent of this brightest
-  # share of the pixels that can be paper (not woods, not stains)
   min_cover: 0.2  # ... where paper covers less, turning into the scan's one
   # paper colour
   max_gain: 1.3  # ... a channel's gain within this (either way) of the

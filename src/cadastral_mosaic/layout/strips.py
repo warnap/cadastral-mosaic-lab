@@ -3,11 +3,13 @@
 Strips are added one by one, the most certain first: each in each of its
 turns, along each built side (edges of placed fragments on one line),
 where it overlaps none and its crossings match beyond chance by
-``min_score``. A strip as long as a sheet's side whose seam is mostly
-blank is fitted flush with it where at least ``min_fit_crossings``
-crossings run on (kind "fit", to be checked). Attached flaps the ink
-could not place go where they were declared (a side of one sheet),
-aligned with its frame (kind "layout").
+``min_score``. Full sheets laid on the grid get the same chance first
+(StripPlacer.reconsider): a sheet whose map lies off its frame's section
+moves where its crossings run on clearly better. A strip as long as a
+sheet's side whose seam is mostly blank is fitted flush with it where at
+least ``min_fit_crossings`` crossings run on (kind "fit", to be
+checked). Attached flaps the ink could not place go where they were
+declared (a side of one sheet), aligned with its frame (kind "layout").
 """
 
 from collections.abc import Iterator
@@ -210,17 +212,84 @@ class StripPlacer(Placer):
         """Return the strip whose crossings match best beyond chance."""
         strong = None
         for strip in strips:
-            for side in sides:
-                seam, position = self._slide_on(side, strip, laid)
-                if (
-                    seam is not None
-                    and position is not None
-                    and seam.score >= self.settings.min_score
-                    and (strong is None or seam.score > strong[0].score)
-                    and not self.overlaps(strip, position, placed, laid)
-                ):
-                    strong = (seam, strip, position)
+            found = self.best_slide(strip, sides, placed, laid)
+            if found is None:
+                continue
+            seam, position = found
+            if seam.score >= self.settings.min_score and (
+                strong is None or seam.score > strong[0].score
+            ):
+                strong = (seam, strip, position)
         return strong
+
+    def best_slide(
+        self,
+        fragment: MapFragment,
+        sides: list[BuiltSide],
+        placed: dict[Key, Position],
+        laid: dict[Key, MapFragment],
+    ) -> tuple[Seam, Position] | None:
+        """Return where a fragment's crossings run on best along a side.
+
+        Slid along each built side, where it overlaps no placed fragment;
+        None if its crossings run on nowhere.
+        """
+        best = None
+        for side in sides:
+            seam, position = self._slide_on(side, fragment, laid)
+            if (
+                seam is not None
+                and position is not None
+                and (best is None or seam.score > best[0].score)
+                and not self.overlaps(fragment, position, placed, laid)
+            ):
+                best = (seam, position)
+        return best
+
+    def reconsider(
+        self,
+        placed: dict[Key, Position],
+        seams: list[Seam],
+        laid: dict[Key, MapFragment],
+    ) -> tuple[list[Seam], set[Key]]:
+        """Move full sheets whose crossings run on clearly better elsewhere.
+
+        A sheet's map may lie off its frame's section (a title sheet with
+        part of the next section). Each sheet laid on the grid is slid
+        along the sides of the others like a strip; it moves when its
+        crossings there match beyond chance by ``min_score`` and beat the
+        best of its grid seams (their ``chance``) by ``margin``. Declared
+        sheets stay. Return the seams, the moved sheet's replaced by its
+        strip seam, and the sheets moved; ``placed`` is changed in place.
+        """
+        moved: set[Key] = set()
+        for key in list(placed):
+            own = [seam for seam in seams if key in (seam.first, seam.second)]
+            if any(seam.declared for seam in own):
+                continue
+            evidence = max((seam.chance for seam in own), default=-1.0)
+            others = {
+                other: at for other, at in placed.items() if other != key
+            }
+            sides = self.built_sides(others, laid)
+            found = self.best_slide(laid[key], sides, others, laid)
+            if found is None:
+                continue
+            seam, position = found
+            distance = max(
+                abs(new - old)
+                for new, old in zip(position, placed[key], strict=True)
+            )
+            if (
+                distance > self.config.matching.cross_match
+                and seam.score >= self.settings.min_score
+                and seam.score >= evidence + self.settings.margin
+            ):
+                placed[key] = position
+                seams = [other for other in seams if other not in own]
+                seams.append(seam)
+                moved.add(key)
+        return seams, moved
 
     def _fitted(
         self,

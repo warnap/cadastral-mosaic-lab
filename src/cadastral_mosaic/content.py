@@ -224,7 +224,7 @@ class MapContent:
         """Close the village boundary and find what lies inside it.
 
         The boundary is a long red line (see _boundary_band). Where it is
-        broken, its loose ends are bridged by straight lines (_bridges);
+        broken, its pieces' ends are bridged by straight lines (_bridges);
         where it runs off the mosaic, the mosaic's edge closes it. The
         areas this barrier leaves are inside when mostly map (``content``),
         else outside. The boundary to erase is the red, bridges and edge
@@ -237,7 +237,7 @@ class MapContent:
         """
         balanced, covered = self.balanced_canvas(placed, laid)
         band = self._boundary_band(balanced, covered)
-        lines, bridges = self._bridges(band, content)
+        lines, bridges = self._bridges(band)
         # Thin gaps between neighbouring fragments are no edge of the mosaic.
         covered = ndimage.binary_closing(
             covered, iterations=self.settings.seam_gap
@@ -255,11 +255,14 @@ class MapContent:
     ) -> tuple[np.ndarray, np.ndarray]:
         """Return the inside of a barrier and the barrier to erase.
 
-        The barrier (boundary and bridges) with the mosaic's rim splits it
-        into areas, inside when mostly map; what is erased is the barrier
-        within ``width`` of the outside.
+        The barrier (boundary and bridges) with the mosaic's rim (``join``
+        wide, so a boundary stopping just short of the edge meets it)
+        splits it into areas, inside when mostly map; what is erased is
+        the barrier within ``width`` of the outside.
         """
-        rim = covered & ~ndimage.binary_erosion(covered)
+        rim = covered & ~ndimage.binary_erosion(
+            covered, iterations=self.pixels(self.boundary.join)
+        )
         walls = barrier | rim
         areas, count = ndimage.label(~(walls | ~covered))
         total = np.bincount(areas.ravel(), minlength=count + 1)
@@ -298,18 +301,28 @@ class MapContent:
         )
 
     def _bridges(
-        self, band: np.ndarray, content: np.ndarray
+        self, band: np.ndarray
     ) -> tuple[np.ndarray, list[tuple[tuple[int, int], tuple[int, int]]]]:
         """Return lines drawn between loose ends, and their ends (x, y).
 
-        Each end is bridged to the nearest end of another piece up to
-        ``gap`` away, nearest pairs first, each end once.
+        Each end of the boundary's pieces is bridged to the nearest end of
+        another piece up to ``gap`` away, nearest pairs first, each end
+        once. Ends inside the map count too: the red line fades or breaks
+        at seams there as well.
         """
-        ends = self._loose_ends(band, content)
+        skeleton = skeletonize(band)
+        neighbours = ndimage.convolve(
+            skeleton.astype(np.uint8),
+            np.ones((3, 3), np.uint8),
+            mode="constant",
+        )
+        ends = np.argwhere(skeleton & (neighbours == 2))
+        pieces, _ = ndimage.label(band, structure=np.ones((3, 3)))
         bridges = []
         used: set[int] = set()
         lines = np.zeros_like(band)
-        for first, second in self._nearest_pairs(ends):
+        owners = pieces[ends[:, 0], ends[:, 1]]
+        for first, second in self._nearest_pairs(ends, owners):
             if first in used or second in used:
                 continue
             used |= {first, second}
@@ -329,40 +342,28 @@ class MapContent:
             )
         return ndimage.binary_dilation(lines, iterations=1), bridges
 
-    def _loose_ends(self, band: np.ndarray, content: np.ndarray) -> np.ndarray:
-        """Return the ends (rows, columns) of the boundary at the map's edge.
-
-        Ends of its pieces' skeleton with less than ``edge`` map around.
-        """
-        skeleton = skeletonize(band)
-        neighbours = ndimage.convolve(
-            skeleton.astype(np.uint8),
-            np.ones((3, 3), np.uint8),
-            mode="constant",
-        )
-        around = ndimage.uniform_filter(
-            content[::4, ::4].astype(np.float32),
-            max(1, self.pixels(self.boundary.around) // 4),
-        )
-        ends = np.argwhere(skeleton & (neighbours == 2))
-        at_edge = around[ends[:, 0] // 4, ends[:, 1] // 4] < self.boundary.edge
-        return ends[at_edge]
-
-    def _nearest_pairs(self, ends: np.ndarray) -> list[tuple[int, int]]:
+    def _nearest_pairs(
+        self, ends: np.ndarray, owners: np.ndarray
+    ) -> list[tuple[int, int]]:
         """Return each end with its nearest other end, nearest first.
 
-        Ends of one line (closer than a few ``join``) and ends further
-        than ``gap`` apart are not paired.
+        An end pairs with the nearest end of another piece (``owners``)
+        up to ``gap`` away, however close (a seam's small step); only
+        without one, with an end of its own piece further than a few
+        ``join`` (not its spurs: a ring broken once).
         """
         reach = self.pixels(self.boundary.gap)
-        within_line = 3 * self.pixels(self.boundary.join)
+        spur = 3 * self.pixels(self.boundary.join)
         pairs = []
         for index in range(len(ends)):
             gaps = np.linalg.norm(ends - ends[index], axis=1)
-            gaps[gaps < within_line] = np.inf
-            nearest = int(np.argmin(gaps)) if len(gaps) else -1
-            if nearest >= 0 and gaps[nearest] <= reach:
-                pairs.append((float(gaps[nearest]), index, nearest))
+            own = owners == owners[index]
+            for allowed in (~own, own & (gaps >= spur)):
+                candidates = np.where(allowed, gaps, np.inf)
+                nearest = int(np.argmin(candidates))
+                if candidates[nearest] <= reach:
+                    pairs.append((float(candidates[nearest]), index, nearest))
+                    break
         return [(first, second) for _, first, second in sorted(pairs)]
 
     def _cut_on_red_line(

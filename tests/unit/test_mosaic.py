@@ -4,13 +4,19 @@ import numpy as np
 import pytest
 
 from cadastral_mosaic.config.settings import DEFAULT
-from cadastral_mosaic.content import MapContent
+from cadastral_mosaic.content import MapContent, VillageArea
 from cadastral_mosaic.edge_report import EdgeReporter, MatchMethod, as_scanned
 from cadastral_mosaic.fragment import MapFragment, ScaleMatcher
 from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.layout.grid import ConnectionGrid
-from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
+from cadastral_mosaic.layout.strips import StripPlacer
+from cadastral_mosaic.matching import (
+    EdgeMatcher,
+    Seam,
+    SeamDirection,
+    SeamKind,
+)
 from cadastral_mosaic.warping import coons_grid
 
 WIDTH, HEIGHT = 600, 480
@@ -78,6 +84,39 @@ def test_a_sheet_scanned_upside_down_is_turned_back() -> None:
     ).assemble()
     assert set(grid.placed) in ({(1, 0), (2, 2)}, {(1, 2), (2, 0)})
     assert len(grid.seams) == 1
+
+
+def test_a_sheet_whose_map_lies_off_its_frame_moves_where_it_fits() -> None:
+    # Two sheets laid on the grid side by side, on a weak seam; the
+    # right one's map lies half a frame higher: its crossings run on only
+    # there, far beyond chance, so the pair moves apart by half a frame.
+    tall = 1200
+    ink = ink_map(height=2 * tall, lines=60)
+    laid = {
+        (1, 0): fragment(1, ink[tall // 2 : tall // 2 + tall, :WIDTH].copy()),
+        (2, 0): fragment(2, ink[:tall, WIDTH:].copy()),
+    }
+    placed = {(1, 0): (0, 0), (2, 0): (WIDTH, 0)}
+    weak = [Seam((1, 0), (2, 0), SeamDirection.RIGHT, 0, 0.3)]
+    seams, moved = StripPlacer().reconsider(placed, weak, laid)
+    (left_x, left_y), (right_x, right_y) = placed[(1, 0)], placed[(2, 0)]
+    assert len(moved) == 1
+    assert right_x - left_x == WIDTH
+    assert abs(right_y - left_y + tall // 2) <= 2
+    assert seams[0].kind == SeamKind.STRIP
+
+
+def test_a_sheet_on_a_sure_seam_is_not_moved() -> None:
+    ink = ink_map()
+    laid = {
+        (1, 0): fragment(1, ink[:, :WIDTH]),
+        (2, 0): fragment(2, ink[:, WIDTH:]),
+    }
+    placed = {(1, 0): (0, 0), (2, 0): (WIDTH, 0)}
+    seams = [Seam((1, 0), (2, 0), SeamDirection.RIGHT, 0, 0.9, chance=5.0)]
+    _, moved = StripPlacer().reconsider(placed, seams, laid)
+    assert not moved
+    assert placed == {(1, 0): (0, 0), (2, 0): (WIDTH, 0)}
 
 
 def test_a_declared_connection_is_kept_even_against_the_ink() -> None:
@@ -166,23 +205,50 @@ def test_a_bowed_frame_is_straightened_along_its_sides() -> None:
     assert abs(grid[0, 49, 50] - (120 - 100 / 50)) < 0.5  # the bottom: not
 
 
-def test_a_broken_boundary_is_closed_and_cut_on_its_red_line() -> None:
+def village_area_of(
+    centre: tuple[int, int], gap: np.ndarray, width: int = 10
+) -> VillageArea:
+    """Return the village area of a round village, its boundary broken."""
     rows, columns = np.mgrid[:1200, :1500]
-    radius = np.hypot(rows - 600, columns - 750)
+    radius = np.hypot(rows - centre[0], columns - centre[1])
     colour = np.ones((1200, 1500, 3), dtype=np.float32)
     colour[radius < 400] = (0.6, 0.85, 0.6)  # the village's fields
-    gap = (rows > 900) & (np.abs(columns - 750) < 30)  # 60 px missing
-    ring = (radius >= 400) & (radius < 410) & ~gap
+    ring = (radius >= 400) & (radius < 400 + width) & ~gap
     colour[ring] = (0.95, 0.55, 0.6)  # the boundary, red, broken
     ink = np.zeros((1200, 1500), dtype=np.float32)
     laid = {(1, 0): MapFragment(1, FrameStatus.OK, colour, ink)}
     placed = {(1, 0): (0, 0)}
     content = MapContent()
-    area = content.village_area(placed, laid, content.mask(placed, laid))
+    return content.village_area(placed, laid, content.mask(placed, laid))
+
+
+def test_a_broken_boundary_is_closed_and_cut_on_its_red_line() -> None:
+    rows, columns = np.mgrid[:1200, :1500]
+    gap = (rows > 900) & (np.abs(columns - 750) < 30)  # 60 px missing
+    area = village_area_of((600, 750), gap)
     assert area.bridges  # the gap was bridged
     assert area.closed
     assert area.inside[600, 750]
     assert not area.inside[600, 1155]  # on the red line: erased
+    assert not area.inside[100, 100]
+
+
+def test_a_boundary_stopping_short_of_the_mosaic_edge_closes() -> None:
+    rows, _ = np.mgrid[:1200, :1500]
+    area = village_area_of((900, 750), rows >= 1197)  # 3 px short
+    assert area.closed
+    assert area.inside[900, 750]
+    assert not area.inside[100, 100]
+
+
+def test_a_boundary_broken_into_pieces_a_little_apart_closes() -> None:
+    # A thin line broken twice by 13 px: wider than the pieces' join,
+    # closer than the spurs of one piece; both gaps are bridged.
+    rows, columns = np.mgrid[:1200, :1500]
+    gap = (np.abs(columns - 750) < 7) & (np.abs(rows - 600) > 300)
+    area = village_area_of((600, 750), gap, width=3)
+    assert len(area.bridges) == 2
+    assert area.closed
     assert not area.inside[100, 100]
 
 
