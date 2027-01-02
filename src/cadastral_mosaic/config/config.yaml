@@ -131,7 +131,8 @@ fragment:
   full_sheet: 0.8  # frames at least this share of the widest count as full
   section_aspect: 1.25  # a survey section: 1000 by 800 fathoms
   aspect_match: 0.03  # a frame this close to it holds a whole section
-  partial: 0.2  # sizes off a full sheet by more than this: a strip
+  partial: 0.1  # sizes off a full sheet by more than this: a strip (full
+  # sheets are off by 0.02 at most; strips of 20 ticks across by 0.2)
   strip_from: 0.004  # edge profile: strip from this share of the side ...
   strip_to: 0.03  # ... to this share inside the frame line
   smooth: 0.002  # profiles smoothed over this share of the side (bows)

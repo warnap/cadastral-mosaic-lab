@@ -121,6 +121,12 @@
 
 ### Fixed
 
+- A fragment is a strip when its size is off a full sheet's by more than
+  a tenth (`fragment.partial`, was a fifth): strips 20 ticks across are
+  off by exactly a fifth and, a pixel wider at a slightly other scale,
+  passed for full sheets laid on the grid's cells, 300 px from their
+  neighbour (Pstrążne I since the paper colour change; the benchmark
+  checks cells, not the gap). Full sheets are off by 0.02 at most.
 - A frame a whole section's ticks one way but whole ticks more the other
   (a title sheet's signature rule taken for its bottom) moves that side
   in to the inked line those ticks inside (`InkVerifier.inner_line`;
