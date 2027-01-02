@@ -3,6 +3,7 @@ import numpy as np
 from cadastral_mosaic.benchmark import (
     ArchiveScore,
     corner_errors,
+    gap_between,
     table,
     totals,
 )
@@ -79,3 +80,11 @@ def test_scores_add_up_over_archives() -> None:
     assert summed["reference frames (measured/undetected)"] == "1/1"
     assert summed["frames"] == {"ok": 2, "ambiguous": 1}
     assert "B" in table(scores)
+
+
+def test_the_gap_between_neighbours_is_measured_where_they_meet() -> None:
+    left = ((0, 0), (1200, 1200))  # a strip 0.8 of a sheet wide
+    assert gap_between(left, ((1200, 0), (1500, 1200)), 0) == 0
+    assert gap_between(left, ((1500, 0), (1500, 1200)), 0) == 300
+    assert gap_between(left, ((1100, 0), (1500, 1200)), 0) == -100
+    assert gap_between(left, ((0, 1210), (1500, 1200)), 1) == 10

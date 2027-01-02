@@ -77,6 +77,11 @@
 
 ### Added
 
+- The benchmark measures gaps: neighbour sheets (both placed) laid
+  further apart, or over each other, than `export.contact` where their
+  sections meet. Seams are checked on cells only, so a seam could agree
+  and leave a gap (Pstrążne I, 300 px, before the strip threshold fix).
+  No gaps on the seven archives now.
 - Notebook 07: the village sketch from an archive's cover as a mask,
   scaled by its grid of sections and laid on the mosaic (an experiment,
   set aside).
