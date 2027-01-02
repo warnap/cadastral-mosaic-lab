@@ -121,6 +121,14 @@
 
 ### Fixed
 
+- A full sheet whose map lies off its frame's section gets a second
+  chance after the grid: slid along the sides of the others like a
+  strip (`StripPlacer.reconsider`, sharing `best_slide` with the
+  strips), it moves where its crossings run on beyond chance by
+  `strips.min_score` and beat its grid seams' by `strips.margin`.
+  Małastów IV (a title sheet with the top of the next section) moves up
+  598 px: neighbour pairs 43/54 (42), seams agreeing 49/50 (48/50); no
+  other sheet moves.
 - A frame of faint dotted lines, where no line is found, is looked for
   by the local contrast summed along the sheet (slightly turned lines
   too) and taken when the ticks of three sides or more agree and it

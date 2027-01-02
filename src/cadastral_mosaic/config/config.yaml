@@ -183,6 +183,8 @@ strips:
   # of the two is at least this share of the longer
   min_fit_crossings: 5  # ... confirmed by this many matched crossings
   max_overlap_area: 0.05  # placed fragments overlap by this share at most
+  margin: 2.0  # a full sheet moves off the grid to where its crossings beat
+  # its grid seams' (chance) by this many sd
 
 mending:
   reach: 0.015  # a seam's content disagrees by at most this share of

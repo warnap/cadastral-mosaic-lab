@@ -10,7 +10,13 @@ from cadastral_mosaic.fragment import MapFragment, ScaleMatcher
 from cadastral_mosaic.frame.detection import FrameStatus
 from cadastral_mosaic.geometry import Side
 from cadastral_mosaic.layout.grid import ConnectionGrid
-from cadastral_mosaic.matching import EdgeMatcher, Seam, SeamDirection
+from cadastral_mosaic.layout.strips import StripPlacer
+from cadastral_mosaic.matching import (
+    EdgeMatcher,
+    Seam,
+    SeamDirection,
+    SeamKind,
+)
 from cadastral_mosaic.warping import coons_grid
 
 WIDTH, HEIGHT = 600, 480
@@ -78,6 +84,39 @@ def test_a_sheet_scanned_upside_down_is_turned_back() -> None:
     ).assemble()
     assert set(grid.placed) in ({(1, 0), (2, 2)}, {(1, 2), (2, 0)})
     assert len(grid.seams) == 1
+
+
+def test_a_sheet_whose_map_lies_off_its_frame_moves_where_it_fits() -> None:
+    # Two sheets laid on the grid side by side, on a weak seam; the
+    # right one's map lies half a frame higher: its crossings run on only
+    # there, far beyond chance, so the pair moves apart by half a frame.
+    tall = 1200
+    ink = ink_map(height=2 * tall, lines=60)
+    laid = {
+        (1, 0): fragment(1, ink[tall // 2 : tall // 2 + tall, :WIDTH].copy()),
+        (2, 0): fragment(2, ink[:tall, WIDTH:].copy()),
+    }
+    placed = {(1, 0): (0, 0), (2, 0): (WIDTH, 0)}
+    weak = [Seam((1, 0), (2, 0), SeamDirection.RIGHT, 0, 0.3)]
+    seams, moved = StripPlacer().reconsider(placed, weak, laid)
+    (left_x, left_y), (right_x, right_y) = placed[(1, 0)], placed[(2, 0)]
+    assert len(moved) == 1
+    assert right_x - left_x == WIDTH
+    assert abs(right_y - left_y + tall // 2) <= 2
+    assert seams[0].kind == SeamKind.STRIP
+
+
+def test_a_sheet_on_a_sure_seam_is_not_moved() -> None:
+    ink = ink_map()
+    laid = {
+        (1, 0): fragment(1, ink[:, :WIDTH]),
+        (2, 0): fragment(2, ink[:, WIDTH:]),
+    }
+    placed = {(1, 0): (0, 0), (2, 0): (WIDTH, 0)}
+    seams = [Seam((1, 0), (2, 0), SeamDirection.RIGHT, 0, 0.9, chance=5.0)]
+    _, moved = StripPlacer().reconsider(placed, seams, laid)
+    assert not moved
+    assert placed == {(1, 0): (0, 0), (2, 0): (WIDTH, 0)}
 
 
 def test_a_declared_connection_is_kept_even_against_the_ink() -> None:

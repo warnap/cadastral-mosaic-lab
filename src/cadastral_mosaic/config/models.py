@@ -230,6 +230,7 @@ class StripsConfig(Section):
     flush_share: float
     min_fit_crossings: int
     max_overlap_area: float
+    margin: float
 
 
 class MendingConfig(Section):

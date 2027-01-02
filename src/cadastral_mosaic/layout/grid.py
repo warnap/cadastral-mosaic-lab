@@ -132,7 +132,11 @@ class ConnectionGrid:
     # Laying the grid out.
 
     def assemble(self) -> "ConnectionGrid":
-        """Lay the fragments out: full sheets, strips, then attachments."""
+        """Lay the fragments out: full sheets, strips, then attachments.
+
+        Full sheets whose crossings run on clearly better off the grid
+        move there first (StripPlacer.reconsider).
+        """
         found = self.search.lay_out(self.full, self.connections)
         self.cells, self.report = found.cells, found.report
         self.placed, self.laid, self.seams = (
@@ -140,6 +144,11 @@ class ConnectionGrid:
             found.laid,
             found.seams,
         )
+        self.seams, moved = self.strip_placer.reconsider(
+            self.placed, self.seams, self.laid
+        )
+        for key in moved:  # off the grid now
+            self.cells.pop(key, None)
         self.seams += self.strip_placer.add(
             self.strips, self.placed, self.laid
         )
